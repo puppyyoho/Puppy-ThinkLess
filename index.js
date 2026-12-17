@@ -1,15 +1,19 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.1.0-beta.1';
-import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames } from './insights.js?v=2.1.0-beta.1';
-import { mountFloating } from './floating.js?v=2.1.0-beta.1';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.1.0';
+import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames } from './insights.js?v=2.1.0';
+import { mountFloating } from './floating.js?v=2.1.0';
 
-import { snapshot, historyPanel } from './history.js?v=2.1.0-beta.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.1.0-beta.1';
+import { snapshot, historyPanel } from './history.js?v=2.1.0';
+import { stallGuard, trackOutput } from './resume.js?v=2.1.0';
 
 const ctx = SillyTavern.getContext();
-const key = 'puppyThinkLessBeta21';
-const s = ctx.extensionSettings[key] = normalize(ctx.extensionSettings[key] ??
-    {...(ctx.extensionSettings.puppyThinkLess ?? ctx.extensionSettings.puppyThinkLessBeta2), resume:false});
+const key = 'puppyThinkLess';
+const saved = ctx.extensionSettings[key] ?? {
+    ...(ctx.extensionSettings.puppyThinkLessBeta21 ?? ctx.extensionSettings.puppyThinkLessBeta2), resume:false,
+};
+const s = ctx.extensionSettings[key] = normalize(saved);
+// Before 2.1, LOW alone never appended a prompt, even with counting enabled.
+if (saved.mode === 'low' && saved.protection == null) s.protection = 'check';
 const puppy = new URL('./puppy.png', import.meta.url).href;
 const icon = (paths, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${paths}</svg>`;
 const modes = [
@@ -35,7 +39,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.1.0-beta.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.1.0', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -49,7 +53,7 @@ panel.innerHTML = `
 <section id="puppy-panel" role="dialog" aria-label="Puppy ThinkLess" hidden>
  <header>
   <div class="brand">Puppy <em>ThinkLess</em></div>
-  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.1 BETA · Neon / Carbon</div>
+  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.1 · Neon / Carbon</div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
    <button class="icon" data-pin aria-label="固定面板" title="固定面板" aria-pressed="false">${icon('<path d="m15 3 6 6-2.5 1.5-4 4-.5 4-8.5-8.5 4-.5 4-4Z M9.5 14.5 3 21"/>',17)}</button>
@@ -139,7 +143,7 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.1.0-beta.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.1.0</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">

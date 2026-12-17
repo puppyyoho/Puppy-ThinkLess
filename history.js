@@ -1,7 +1,7 @@
-import { phase, fragmentEstimate } from './core.js?v=2.1.0-beta.1';
-import { renderComparison, routes, modes as names, time as measured, protectionNames } from './insights.js?v=2.1.0-beta.1';
+import { phase, fragmentEstimate } from './core.js?v=2.1.0';
+import { renderComparison, routes, modes as names, time as measured, protectionNames } from './insights.js?v=2.1.0';
 
-const key = 'puppyThinkLess.beta.stats.v21';
+const key = 'puppyThinkLess.stats.v1';
 const limit = 50;
 const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 
@@ -53,7 +53,7 @@ export function historyPanel(root, onDelete) {
         find('[data-compare]').setAttribute('aria-pressed', String(comparing));
         const comparable = comparing ? rows.filter(row => row.route) : [];
         note.textContent = comparing && !comparable.length ? '暂无可对比的记录。生成一条新回复后再来看看。' :
-            comparing ? '仅对比测试版最近 50 条记录。耗时和思考取完成样本的中位数，括号内为有效样本数。思考只计接口实测。缺标签、未闭合或截断均不达标。' :
+            comparing ? '最近 50 条记录中仅对比 2.0 起的样本。耗时和思考取完成样本的中位数，括号内为有效样本数。思考只计接口实测。缺标签、未闭合或截断均不达标。' :
             !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
