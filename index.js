@@ -1,15 +1,15 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.1.0';
-import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames } from './insights.js?v=2.1.0';
-import { mountFloating } from './floating.js?v=2.1.0';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.2.0-beta.1';
+import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.1';
+import { mountFloating } from './floating.js?v=2.2.0-beta.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.1.0';
-import { stallGuard, trackOutput } from './resume.js?v=2.1.0';
+import { snapshot, historyPanel } from './history.js?v=2.2.0-beta.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.2.0-beta.1';
 
 const ctx = SillyTavern.getContext();
-const key = 'puppyThinkLess';
+const key = 'puppyThinkLessBeta22';
 const saved = ctx.extensionSettings[key] ?? {
-    ...(ctx.extensionSettings.puppyThinkLessBeta21 ?? ctx.extensionSettings.puppyThinkLessBeta2), resume:false,
+    ...(ctx.extensionSettings.puppyThinkLess ?? ctx.extensionSettings.puppyThinkLessBeta21), resume:false,
 };
 const s = ctx.extensionSettings[key] = normalize(saved);
 // Before 2.1, LOW alone never appended a prompt, even with counting enabled.
@@ -39,7 +39,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.1.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.2.0-beta.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -53,7 +53,7 @@ panel.innerHTML = `
 <section id="puppy-panel" role="dialog" aria-label="Puppy ThinkLess" hidden>
  <header>
   <div class="brand">Puppy <em>ThinkLess</em></div>
-  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.1 · Neon / Carbon</div>
+  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.2 BETA · Neon / Carbon</div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
    <button class="icon" data-pin aria-label="固定面板" title="固定面板" aria-pressed="false">${icon('<path d="m15 3 6 6-2.5 1.5-4 4-.5 4-8.5-8.5 4-.5 4-4Z M9.5 14.5 3 21"/>',17)}</button>
@@ -97,6 +97,12 @@ panel.innerHTML = `
    </div>
    <small data-preset></small>
    <small data-extra></small>
+   <div data-cache hidden>
+    <div class="line"><b>本次缓存命中</b><span data-cache-rate></span></div>
+    <div class="cache-track" hidden><div data-cache-bar></div></div>
+    <div class="cache-amount" data-cache-hit></div>
+    <small data-cache-detail></small>
+   </div>
    <small data-status></small>
   </section>
   <button type="button" class="line diagnostics" aria-controls="pt-check" aria-expanded="false" data-check>预设检查与耗时<span data-review>查看 ›</span></button>
@@ -138,12 +144,14 @@ panel.innerHTML = `
     </div>
    </div>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
+   <label class="switch">缓存命中统计<input type="checkbox" role="switch" data-k="cacheStats" aria-describedby="pt-cache-help"></label>
+   <small id="pt-cache-help"></small>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
    <small>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.1.0</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.2.0-beta.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -179,9 +187,26 @@ $p('[data-check]').onclick = () => {
 };
 const guard = stallGuard(() => SillyTavern.getContext(), () => s.resume && s.monitor && s.mode !== 'off');
 let displayed;
+const cacheEnabled = () => s.monitor && s.mode !== 'off' && s.cacheStats;
 const saveRow = historyPanel(panel, deleted => {
     if (displayed && (deleted == null || deleted === displayed)) reset();
-});
+},cacheEnabled);
+function syncCache() {
+    const enabled = s.monitor && s.mode !== 'off';
+    $p('[data-k=cacheStats]').disabled = !enabled;
+    $p('#pt-cache-help').textContent = enabled ? '从下一次请求起读取接口回传的缓存用量。此开关不改变缓存策略。'
+        : '请先开启思考控制和读取用量统计。';
+    $p('[data-cache]').hidden = !cacheEnabled();
+}
+function drawCache(cache, done) {
+    const {label,detail,percent,rate} = cache
+        ? cacheReport(cache,done) : {label:'等待下次请求',detail:''};
+    $p('[data-cache-hit]').textContent = label;
+    $p('[data-cache-rate]').textContent = rate || '';
+    $p('[data-cache-detail]').textContent = detail;
+    $p('.cache-track').hidden = percent == null;
+    $p('[data-cache-bar]').style.width = (percent ?? 0) + '%';
+}
 let options = [];
 let recognized = '';
 let tagStatus = '待识别';
@@ -192,6 +217,7 @@ function showTag() {
 }
 function sync() {
     showTag();
+    syncCache();
     const vertex = SillyTavern.getContext().chatCompletionSettings?.chat_completion_source === 'vertexai';
     const budget = ['soft','prompt'].includes(s.mode);
     $p('[data-page=mode] span').textContent = modes.find(([k])=>k===s.mode)[1];
@@ -241,6 +267,7 @@ function reset() {
     const off = s.mode === 'off' || !s.monitor;
     ui.state(off ? 'off' : 'idle');
     ui.live(null);
+    drawCache();
     timings(null);
     $p('[data-sent]').textContent = '';
     $p('[data-scan]').textContent = '等待下一次匹配的请求';
@@ -267,6 +294,12 @@ panel.addEventListener('change', e => {
     const k = field.dataset.k;
     if (!Object.hasOwn(defaults, k)) return;
     s[k] = field.type === 'checkbox' ? field.checked : field.value.trim();
+    // A display preference must not reset the current reply or cancel continuation.
+    if (k === 'cacheStats') {
+        syncCache();
+        ctx.saveSettingsDebounced();
+        return;
+    }
     if (['budget','words'].includes(k)) Object.assign(s, normalize(s));
     changed();
 });
@@ -410,6 +443,7 @@ function draw(r, now, done) {
     const live = liveStats(r, now, done);
     ui.live(live, done);
     $p('[data-phase]').textContent = phase(r, done);
+    if (r.cache) drawCache(r.cache,done);
     const estimate = fragmentEstimate(r);
     $p('[data-stats]').textContent = estimate != null ? '≈ ' + estimate : r.thoughts ?? (done ? '—' : '…');
     $p('[data-target]').textContent = estimate == null && r.target != null ? ' / ' + r.target : '';
@@ -494,6 +528,7 @@ window.fetch = function(input, init) {
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
+                        cache: s.cacheStats ? {} : undefined,
                         outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
                         tagMode:s.tagMode, tagOptions:tagCandidates(d.messages),
                         protection:s.protection, words: s.preserve ? effective.words : 0,

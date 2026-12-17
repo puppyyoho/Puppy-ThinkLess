@@ -123,6 +123,13 @@
 :host .times b { display: block; font-size: 14px; color: var(--ink); margin-bottom: 2px; }
 :host small { display: block; line-height: 1.55; }
 :host .log small { margin-top: 7px; }
+:host [data-cache] { border-top: 1px solid #efdee1; margin-top: 11px; padding-top: 9px; font-size: 13px; font-variant-numeric: tabular-nums; }
+:host [data-cache-rate] { color: #247361; font-weight: 700; }
+:host .cache-track { height: 5px; margin: 7px 0; border-radius: 8px; overflow: hidden; background: #e2eee9; }
+:host [data-cache-bar] { height: 100%; background: #51ad97; border-radius: inherit; }
+:host .cache-amount { margin-top: 4px; font-size: 13px; color: var(--ink); }
+:host .log [data-cache-detail] { margin-top: 2px; }
+:host [data-k=cacheStats]:disabled { opacity: .45; cursor: default; }
 :host [data-status] { border-top: 1px solid #efdee1; padding-top: 8px; margin-top: 12px !important; }
 :host summary { color: #73575f; font-size: 13px; justify-content: flex-start; min-height: 49px; list-style: none; }
 :host summary::-webkit-details-marker { display:none; }

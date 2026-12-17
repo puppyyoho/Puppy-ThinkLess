@@ -1,7 +1,7 @@
-import { phase, fragmentEstimate } from './core.js?v=2.1.0';
-import { renderComparison, routes, modes as names, time as measured, protectionNames } from './insights.js?v=2.1.0';
+import { phase, fragmentEstimate } from './core.js?v=2.2.0-beta.1';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.1';
 
-const key = 'puppyThinkLess.stats.v1';
+const key = 'puppyThinkLess.beta.stats.v22';
 const limit = 50;
 const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 
@@ -11,6 +11,7 @@ export function snapshot(r, duration) {
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
+        ...(r.cache ? {cache:{input:r.cache.input, hit:r.cache.hit}} : {}),
         fragmentEstimate: fragmentEstimate(r),
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
@@ -19,7 +20,7 @@ export function snapshot(r, duration) {
     };
 }
 
-export function historyPanel(root, onDelete) {
+export function historyPanel(root, onDelete, showCache = () => false) {
     const find = s => root.querySelector(s);
     const list = find('[data-list]');
     const opener = find('[data-history]');
@@ -53,7 +54,7 @@ export function historyPanel(root, onDelete) {
         find('[data-compare]').setAttribute('aria-pressed', String(comparing));
         const comparable = comparing ? rows.filter(row => row.route) : [];
         note.textContent = comparing && !comparable.length ? '暂无可对比的记录。生成一条新回复后再来看看。' :
-            comparing ? '最近 50 条记录中仅对比 2.0 起的样本。耗时和思考取完成样本的中位数，括号内为有效样本数。思考只计接口实测。缺标签、未闭合或截断均不达标。' :
+            comparing ? '仅对比测试版最近 50 条记录。耗时和思考取完成样本的中位数，括号内为有效样本数。思考只计接口实测。缺标签、未闭合或截断均不达标。' :
             !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
@@ -96,6 +97,12 @@ export function historyPanel(root, onDelete) {
             const delivery = document.createElement('small');
             delivery.textContent = '响应头 ' + measured(row.headersAt) + ' · 首块 ' + measured(row.packetAt) + ' · 显示 ' + measured(row.displayAt);
             item.append(line,stat,metrics);
+            if (row.cache && showCache()) {
+                const {label,rate,detail} = cacheReport(row.cache);
+                const cacheLine = document.createElement('small');
+                cacheLine.textContent = ['缓存命中 ' + label,rate,detail].filter(Boolean).join(' · ');
+                item.append(cacheLine);
+            }
             if (row.route) item.append(delivery);
             item.append(extra);
             list.append(item);

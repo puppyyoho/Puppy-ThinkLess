@@ -1,4 +1,14 @@
-# Puppy ThinkLess 2.1.0
+# Puppy ThinkLess 2.2.0-beta.1
+
+等当前生成结束，在酒馆「扩展 → 管理扩展」选择 Puppy ThinkLess 的分支图标，切到 `codex/thinkless-2-test`，检查更新后刷新。看到「2.2 BETA」即可测试。切回正式版请选择 `main`。测试版关闭自动更新。
+
+## 本次缓存命中
+
+在「更多设置」开启「读取用量统计」和「缓存命中统计」，并选择非关闭的思考控制模式。缓存统计默认关闭，从下一条匹配请求起生效。开关不修改发给模型的请求，不开启服务端缓存，也不额外调用模型。测试版独立保存设置和记录，初次复制正式版偏好并关闭自动续写。
+
+用量面板和最近记录显示接口回传的缓存命中 Token。命中率为该次命中量除以输入总量，未命中为两者之差。部分接口只在生成结束时返回。明确返回 0 才显示 0，缺少命中量时不推算，缺少输入总量或数据不一致时不显示比例。关闭后隐藏缓存信息，已记录的数据可随对应记录删除。
+
+支持 [Vertex AI 用量字段](https://docs.cloud.google.com/gemini-enterprise-agent-platform/reference/rest/v1/GenerateContentResponse) 和 [OpenAI 兼容缓存字段](https://developers.openai.com/api/docs/guides/prompt-caching)。酒馆后端或中转需转发用量数据。缓存命中率不能直接换算为费用折扣。
 
 SillyTavern 的 Gemini 4 Neon 和 Carbon 思考调节面板。适用于「聊天补全 → 自定义（兼容 OpenAI）」与 Google Vertex AI。
 
