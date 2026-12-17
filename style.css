@@ -9,9 +9,21 @@
 #puppy-thinkless .pt-nums { display: grid; grid-template-columns: repeat(4,1fr); gap: .4em; margin: .6em 0; }
 #puppy-thinkless .pt-nums button { cursor:pointer; font: inherit; border: 1px solid var(--SmartThemeBorderColor, #8887); background: transparent; color: inherit; padding: .36em .1em; border-radius: .5em; }
 #puppy-thinkless .pt-nums button:is([aria-pressed=true],:hover) { color: var(--pt-accent); border-color: currentColor; background: color-mix(in srgb, currentColor 9%, transparent); }
-#puppy-thinkless .pt-box { border-inline-start: 2px solid var(--pt-accent); padding: .2em .75em; }
 #puppy-thinkless small { display:block; opacity:.83; line-height:1.55; margin-top: .32em; }
 #puppy-thinkless .pt-log { background: color-mix(in srgb, currentColor 6%, transparent); padding: .7em; border-radius: .58em; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; font-size: .91em; }
 #puppy-thinkless summary { cursor:pointer; }
 #puppy-thinkless .checkbox_label { margin: .55em 0; }
 #puppy-thinkless [hidden] { display:none !important; }
+#puppy-thinkless .pt-log { padding: .85em; border: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+#puppy-thinkless .pt-log small:empty { display: none; }
+#puppy-thinkless .pt-log .pt-top { flex-wrap: wrap; }
+#puppy-thinkless [data-phase] { color: var(--pt-accent); font-weight: 600; }
+#puppy-thinkless .pt-counts { margin-top: .85em; align-items: baseline; }
+#puppy-thinkless [data-stats] { font-size: 1.17em; }
+#puppy-thinkless [data-result] { font-size: .9em; }
+#puppy-thinkless [data-track] { margin-top: .43em; height: .35em; border-radius: 1em; background: color-mix(in srgb, currentColor 14%, transparent); }
+#puppy-thinkless [data-bar] { background: var(--pt-accent); border-radius: inherit; height: 100%; transition: width .15s; }
+#puppy-thinkless .pt-times { display: grid; grid-template-columns: 1.25fr 1fr 1fr; text-align: center; gap: .3em; margin: 1em 0 .35em; font-size: .88em; }
+#puppy-thinkless .pt-times b { display: block; font-size: 1.15em; margin-top: .3em; }
+#puppy-thinkless .pt-times > div + div { border-inline-start: 1px solid color-mix(in srgb, currentColor 15%, transparent); }
+#puppy-thinkless label[data-option], #puppy-thinkless label[data-keep] { margin: 0; }

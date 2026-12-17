@@ -1,5 +1,5 @@
 import { yaml } from '/lib.js';
-import { defaults, matches, prepare, instruction, readUsage } from './core.js';
+import { defaults, matches, prepare, instruction, readUsage, phase, compare } from './core.js?v=1.1.0';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -29,28 +29,30 @@ panel.innerHTML = `
    <div class="pt-nums">${[32,64,128,256].map(n => '<button type="button" data-n="'+n+'">'+n+'</button>').join('')}</div>
    <small>只通过提示词提出目标。实际用量可能更高。</small>
   </div>
-  <div class="pt-box">
-   <strong>预设可见内容</strong>
-   <div data-keep>
-    <label class="checkbox_label"><input type="checkbox" data-k="preserve">强调完整保留预设格式与篇幅</label>
-    <details><summary>预览追加的提示词</summary><small data-hint></small></details>
+  <label data-keep class="checkbox_label"><input type="checkbox" data-k="preserve">强调完整保留预设格式与篇幅</label>
+  <section class="pt-log">
+   <div class="pt-top"><strong>原生思考统计</strong><span data-phase role="status"></span></div>
+   <small data-status></small>
+   <div data-report hidden>
+    <div class="pt-top pt-counts"><b data-stats></b><span data-result></span></div>
+    <div data-track hidden><div data-bar></div></div>
+    <div class="pt-times">
+     <div>首个推理片段<b data-reason></b></div>
+     <div>正文首字<b data-first></b></div>
+     <div>总耗时<b data-time></b></div>
+    </div>
+    <small data-extra></small>
    </div>
-   <small data-nohint>不添加提示词，预设消息原样发送。</small>
-   <small>不修改回复、标签、正则或输出上限。可见内容仍由模型生成，显示方式取决于酒馆设置。</small>
-  </div>
-  <details><summary>适用模型与用量统计</summary>
+  </section>
+  <label class="checkbox_label" data-option><input type="checkbox" data-k="usage">流式请求附加用量统计</label>
+  <details><summary>适用模型与统计设置</summary>
    <small>仅用于自定义 OpenAI 兼容接口。自动匹配 Gemini 4 Neon，支持渠道前缀。</small>
    <label>额外匹配一个模型 ID
      <input type="text" class="text_pole" placeholder="可选，完整名称" data-k="alias" autocomplete="off">
    </label>
    <label class="checkbox_label"><input type="checkbox" data-k="monitor">本地读取返回的用量</label>
-   <label class="checkbox_label"><input type="checkbox" data-k="usage">流式请求附加 include_usage</label>
-   <small>默认只读中转返回的统计。若开启附加参数后报错，请将其关闭。</small>
+   <small>若中转不支持 include_usage，请关闭流式用量。等待耗时包含网络和排队，无法单独测出模型内部推理时长。</small>
   </details>
-  <div class="pt-log" aria-live="polite">
-   <div data-status>等待匹配的请求</div>
-   <small data-stats></small>
-  </div>
  </div>
 </div>`;
 const $p = selector => panel.querySelector(selector);
@@ -58,8 +60,7 @@ function sync() {
     const soft = Boolean(instruction(s));
     $p('[data-soft]').hidden = !soft;
     $p('[data-keep]').hidden = !soft;
-    $p('[data-nohint]').hidden = soft;
-    $p('[data-hint]').textContent = instruction(s);
+    $p('[data-option]').hidden = !s.monitor || s.mode === 'off';
     $p('[data-badge]').textContent = ({off:'已关闭', low:'LOW', soft:'LOW + '+s.budget, prompt:'目标 '+s.budget})[s.mode];
     for (const field of panel.querySelectorAll('[data-k]')) {
         if (field.type === 'checkbox') field.checked = s[field.dataset.k];
@@ -69,12 +70,18 @@ function sync() {
     for (const btn of panel.querySelectorAll('[data-n]')) btn.setAttribute('aria-pressed', String(+btn.dataset.n === s.budget));
 }
 let generation = 0;
-function changed() {
+let timer;
+function reset() {
     generation++;
+    clearInterval(timer);
+    $p('[data-report]').hidden = true;
+    $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
+    $p('[data-status]').textContent = '';
+}
+function changed() {
     if (!s.monitor) s.usage = false;
     sync();
-    $p('[data-status]').textContent = s.mode === 'off' ? '已关闭，下一次请求不做修改' : '设置已更新，等待匹配的请求';
-    $p('[data-stats]').textContent = '';
+    reset();
     ctx.saveSettingsDebounced();
 }
 panel.addEventListener('change', e => {
@@ -90,45 +97,75 @@ for (const btn of panel.querySelectorAll('[data-n]')) btn.addEventListener('clic
     changed();
 });
 sync();
+reset();
 (document.querySelector('#extensions_settings2') || document.querySelector('#extensions_settings')).append(panel);
 
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     if (s.mode === 'off' || !matches(data, s)) return;
-    generation++;
+    reset();
     const note = prepare(data, s, yaml);
     $p('[data-status]').textContent = data.model + ' · ' + note;
-    $p('[data-stats]').textContent = s.monitor ? '等待返回统计…' : '已关闭用量读取';
 });
 
-// ST does not include the raw usage object in the streaming generation event.
-// Observe a clone only for matched requests to this exact same-origin endpoint.
+const seconds = value => value == null ? '—' : value.toFixed(1) + ' 秒';
+function draw(r, now, done) {
+    $p('[data-report]').hidden = false;
+    $p('[data-phase]').textContent = phase(r, done);
+    const amount = r.thoughts ?? (done ? '未返回' : '…');
+    $p('[data-stats]').textContent = amount + (r.target ? ' / ' + r.target : '') + ' tokens';
+    $p('[data-result]').textContent = compare(r, done);
+    $p('[data-track]').hidden = !r.target || r.thoughts == null;
+    if (r.target && r.thoughts != null) {
+        $p('[data-bar]').style.width = Math.min(100, 100 * r.thoughts / r.target) + '%';
+    }
+    $p('[data-reason]').textContent = seconds(r.reasoningAt);
+    $p('[data-first]').textContent = seconds(r.first);
+    $p('[data-time]').textContent = seconds(now);
+    const info = [];
+    if (r.total != null) info.push('输出总计 ' + r.total + ' tokens');
+    if (!done && r.stream && !r.finish && now - (r.last ?? 0) >= 5) {
+        info.push('已 ' + Math.floor(now - (r.last ?? 0)) + ' 秒未收到新内容');
+    }
+    if (done && r.stream && r.first != null) info.push('首字后 ' + seconds(now - r.first));
+    $p('[data-extra]').textContent = info.join(' · ');
+}
+
+// Observe only matching same-origin requests. Return ST's original promise unchanged.
 const previous = window.fetch;
 window.fetch = function(input, init) {
-    let watch = false;
+    let r;
     try {
         if (s.monitor && s.mode !== 'off' && typeof init?.body === 'string' && init.method === 'POST') {
             const url = new URL(typeof input === 'string' ? input : input.url, location.href);
             if (url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate') {
-                watch = matches(JSON.parse(init.body), s);
+                const d = JSON.parse(init.body);
+                if (matches(d, s)) {
+                    const hint = instruction(s);
+                    const sent = hint && d.messages?.some(m => m.role === 'system' && typeof m.content === 'string' && m.content.includes(hint));
+                    r = { stream: !!d.stream, requested: s.usage, target: sent ? s.budget : null };
+                }
             }
         }
-    } catch { /* leave unsupported transport untouched */ }
-    if (!watch) return previous.apply(this, arguments);
+    } catch { /* leave unsupported transports untouched */ }
+    const request = previous.apply(this, arguments);
+    if (!r) return request;
     const id = ++generation;
     const start = performance.now();
-    const elapsed = () => ((performance.now() - start) / 1000).toFixed(1);
-    const report = msg => { if (generation === id) $p('[data-stats]').textContent = msg; };
-    const request = previous.apply(this, arguments);
+    const elapsed = () => (performance.now() - start) / 1000;
+    clearInterval(timer);
+    draw(r, 0, false);
+    timer = setInterval(() => {
+        if (id === generation) draw(r, elapsed(), false);
+    }, 250);
     request.then(async response => {
-        if (!response.ok) return report('HTTP ' + response.status + ' · 请检查中转支持的参数');
-        const r = {};
-        await readUsage(response.clone(), r, elapsed);
-        if (r.error) return report('接口返回错误');
-        const parts = [r.thoughts == null ? '思考用量未返回' : '思考 ' + r.thoughts + ' tokens'];
-        if (r.total != null) parts.push('输出总计 ' + r.total);
-        if (r.first != null) parts.push('首字 ' + r.first + ' 秒');
-        if (r.cut) parts.push('达到输出上限');
-        report(parts.join(' · '));
-    }).catch(() => report('请求中断或统计不可用'));
+        if (!response.ok) r.failure = 'HTTP ' + response.status;
+        else await readUsage(response.clone(), r, elapsed);
+    }).catch(error => {
+        r.failure = init.signal?.aborted || error?.name === 'AbortError' ? '已停止' : '请求或统计中断';
+    }).finally(() => {
+        if (id !== generation) return;
+        clearInterval(timer);
+        draw(r, elapsed(), true);
+    });
     return request;
 };

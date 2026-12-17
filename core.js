@@ -74,42 +74,93 @@ export function prepare(d, s, yaml) {
     return notes.join(' · ') || '未修改';
 }
 
-export function collect(data, result, elapsed) {
-    const u = data?.usage;
-    const n = u?.completion_tokens_details?.reasoning_tokens ?? u?.output_tokens_details?.reasoning_tokens
-        ?? u?.reasoning_tokens ?? u?.total_thought_tokens ?? data?.usageMetadata?.thoughtsTokenCount;
-    if (Number.isSafeInteger(n) && n >= 0) result.thoughts = n;
-    const total = u?.completion_tokens ?? u?.output_tokens;
-    if (Number.isSafeInteger(total) && total >= 0) result.total = total;
-    const choice = data?.choices?.[0];
-    if (choice?.delta?.content && result.first == null) result.first = elapsed;
-    if (choice?.finish_reason === 'length') result.cut = true;
-    if (data?.error) result.error = true;
+function count(...values) {
+    return values.find(n => Number.isSafeInteger(n) && n >= 0);
 }
 
-// Consume only the cloned response. Do not accumulate or persist chat text.
-export async function readUsage(response, result, elapsed) {
-    if (!response.headers.get('content-type')?.includes('text/event-stream')) {
-        collect(await response.json(), result, elapsed());
+export function collect(data, r, elapsed) {
+    const u = data?.usage ?? data?.response?.usage ?? data?.interaction?.usage;
+    const n = count(u?.completion_tokens_details?.reasoning_tokens, u?.output_tokens_details?.reasoning_tokens,
+        u?.reasoning_tokens, u?.total_thought_tokens, data?.usageMetadata?.thoughtsTokenCount,
+        data?.usage_metadata?.thoughts_token_count, u?.thoughtsTokenCount, u?.thoughts_token_count);
+    // Streaming usage is a snapshot. Never add repeated counters together.
+    if (n != null) r.thoughts = n;
+    const total = count(u?.completion_tokens, u?.output_tokens);
+    if (total != null) r.total = total;
+    const choice = data?.choices?.[0];
+    const delta = choice?.delta;
+    if (delta?.reasoning_content || delta?.reasoning || delta?.reasoning_details?.length) {
+        r.reasoningAt ??= elapsed;
+        r.last = elapsed;
+    }
+    if (delta?.content || (r.stream && (choice?.message?.content || choice?.text))) {
+        r.first ??= elapsed;
+        r.last = elapsed;
+    }
+    if (choice?.finish_reason) r.finish = choice.finish_reason;
+    if (data?.error || data?.type === 'error') r.error = true;
+}
+
+// ST may pipe SSE without forwarding the upstream Content-Type header.
+// Parse a clone only. Keep counters and timestamps, never a transcript.
+export async function readUsage(response, r, elapsed) {
+    const type = response.headers.get('content-type')?.toLowerCase() ?? '';
+    if (!type.includes('event-stream') && (!r.stream || type.includes('application/json'))) {
+        collect(await response.json(), r, elapsed());
         return;
     }
     const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
     let tail = '';
+    let seen = false;
     try {
         while (true) {
             const {done, value} = await reader.read();
             const lines = (tail + (value || '')).split(/\r?\n/);
             tail = done ? '' : lines.pop();
-            if (tail.length > 2000000) break;
+            if (tail.length > 2000000) throw Error('Oversized event');
             for (const line of lines) {
-                if (!line.startsWith('data:')) continue;
-                const payload = line.slice(5).trim();
+                const payload = line.startsWith('data:') ? line.slice(5).trim() : line.trim();
                 if (payload === '[DONE]') return;
-                try { collect(JSON.parse(payload), result, elapsed()); } catch { /* non-JSON keepalive */ }
+                if (!payload.startsWith('{')) continue;
+                try {
+                    collect(JSON.parse(payload), r, elapsed());
+                    seen = true;
+                } catch { /* ignore non-JSON heartbeats */ }
             }
-            if (done) break;
+            if (done) {
+                if (!seen) throw Error('Missing response');
+                if (!r.finish && !r.error && r.thoughts == null && r.total == null) r.unconfirmed = true;
+                break;
+            }
         }
     } finally {
         reader.cancel().catch(() => {});
     }
+}
+
+export function phase(r, done) {
+    if (r.failure) return r.failure;
+    if (r.error) return '接口报错';
+    if (r.finish === 'length') return '达到输出上限';
+    if (r.finish === 'content_filter') return '内容被过滤';
+    if (r.unconfirmed) return '流结束，未收到完成标记';
+    if (done) return '已完成';
+    if (r.finish) return '等待流结束';
+    if (r.first != null) return '正在输出正文';
+    if (r.reasoningAt != null) return '收到推理片段';
+    return r.stream ? '等待正文首字' : '等待完整回复';
+}
+
+export function compare(r, done) {
+    if (r.thoughts == null) {
+        if (!done) return '等待用量回传';
+        if (r.failure || r.error) return '统计不可用';
+        return r.stream && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
+    }
+    if (!done) return '接口已回传用量';
+    if (r.failure || r.error || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';
+    if (!r.target) return '未设软目标';
+    const difference = r.thoughts - r.target;
+    if (difference === 0) return '恰好达到目标';
+    return difference > 0 ? '超出 ' + difference + ' tokens' : '低于目标 ' + (-difference) + ' tokens';
 }
