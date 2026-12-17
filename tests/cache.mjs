@@ -35,6 +35,27 @@ assert.equal(await original.text(),raw);
 assert.deepEqual(snapshot(stream,1).cache,{input:50000,hit:41000});
 assert.equal(stream.thoughts,99);
 
+const parts = [{modality:'TEXT',tokenCount:21000},{modality:'IMAGE',tokenCount:'500'}];
+const detailsOnly = {usageMetadata:{promptTokenCount:30563,cacheTokensDetails:parts}};
+const detailed = {stream:true,cache:{}};
+const body = [detailsOnly,detailsOnly,{usageMetadata:{thoughtsTokenCount:5}}]
+    .map(frame=>'data: '+JSON.stringify(frame)+'\n\n').join('')+'data: [DONE]\n\n';
+await readUsage(new Response(body),detailed,()=>1);
+assert.deepEqual(detailed.cache,{input:30563,hit:21500,fromDetails:true});
+assert.equal(cacheReport(detailed.cache).rate,'70.3%');
+assert.match(cacheReport(snapshot(detailed,1).cache).label,/分项合计/);
+collect({usageMetadata:{cachedContentTokenCount:0}},detailed,1);
+collect(detailsOnly,detailed,1);
+assert.deepEqual(detailed.cache,{input:30563,hit:0});
+const snake={cache:{}};
+collect({usage_metadata:{cache_tokens_details:[{modality:'TEXT',token_count:128}]}},snake,1);
+assert.equal(snake.cache.hit,128);
+for (const entries of [[],[null],[...parts,parts[0]],[parts[0],{modality:'IMAGE'}]]) {
+    const row={cache:{}};
+    collect({usageMetadata:{promptTokenCount:30563,promptTokensDetails:parts,cacheTokensDetails:entries}},row,1);
+    assert.equal(row.cache.hit,undefined);
+}
+
 const absent={cache:{}};
 collect({usage:{prompt_tokens:1000,prompt_tokens_details:{cache_write_tokens:400}}},absent,1);
 assert.equal(cacheReport(absent.cache).label,'接口未返回命中量');

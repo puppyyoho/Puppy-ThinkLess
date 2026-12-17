@@ -34,7 +34,7 @@ export function cacheReport(cache, done = true) {
     const valid = n => Number.isSafeInteger(n) && n >= 0;
     const total = valid(input) ? '输入 ' + tokenFormat.format(input) : '';
     if (!valid(hit)) return {label:done ? '接口未返回命中量' : '等待回传', detail:total};
-    const label = tokenFormat.format(hit) + ' tokens';
+    const label = tokenFormat.format(hit) + ' tokens' + (cache.fromDetails ? '（分项合计）' : '');
     if (!valid(input)) return {label,detail:done ? '缺少输入总量' : '等待输入总量'};
     if (hit > input) return {label,detail:total + ' · 回传数值不一致'};
     const detail = total + ' · 未命中 ' + tokenFormat.format(input - hit);

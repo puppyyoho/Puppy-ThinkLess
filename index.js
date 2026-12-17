@@ -1,10 +1,10 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.2.0-beta.1';
-import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.1';
-import { mountFloating } from './floating.js?v=2.2.0-beta.1';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.2.0-beta.2';
+import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.2';
+import { mountFloating } from './floating.js?v=2.2.0-beta.2';
 
-import { snapshot, historyPanel } from './history.js?v=2.2.0-beta.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.2.0-beta.1';
+import { snapshot, historyPanel } from './history.js?v=2.2.0-beta.2';
+import { stallGuard, trackOutput } from './resume.js?v=2.2.0-beta.2';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLessBeta22';
@@ -39,7 +39,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.2.0-beta.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.2.0-beta.2', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -151,7 +151,7 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.2.0-beta.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.2.0-beta.2</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">

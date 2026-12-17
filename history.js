@@ -1,5 +1,5 @@
-import { phase, fragmentEstimate } from './core.js?v=2.2.0-beta.1';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.1';
+import { phase, fragmentEstimate } from './core.js?v=2.2.0-beta.2';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.2';
 
 const key = 'puppyThinkLess.beta.stats.v22';
 const limit = 50;
@@ -11,7 +11,7 @@ export function snapshot(r, duration) {
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
-        ...(r.cache ? {cache:{input:r.cache.input, hit:r.cache.hit}} : {}),
+        ...(r.cache ? {cache:{input:r.cache.input, hit:r.cache.hit, ...(r.cache.fromDetails ? {fromDetails:true} : {})}} : {}),
         fragmentEstimate: fragmentEstimate(r),
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
