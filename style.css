@@ -27,16 +27,17 @@
 :host button:focus-visible, :host summary:focus-visible, :host input:focus-visible { outline: 2px solid var(--rose); outline-offset: 2px; }
 :host button { transition: background .15s, color .15s, box-shadow .15s; }
 :host .ball, :host #puppy-panel { position: fixed; pointer-events: auto; font-variant-numeric: tabular-nums; }
-:host .ball {
-    width: 62px; height: 62px; display: grid; place-items: center; border-radius: 50%; touch-action: none;
-    cursor: grab; background: #fff9f6; border: 3px solid #fff; isolation: isolate;
-    box-shadow: 0 0 0 1px #e6b2bd, 0 4px 13px #58273926, inset 0 0 0 2px #f8d3df;
+:host .ball { cursor: grab; touch-action: none; }
+:host .puppy-art {
+    width: var(--puppy-size); height: var(--puppy-size); display: grid; grid-template-columns: 100%; place-items: center; border-radius: 50%;
+    background: #fff9f6; border: calc(var(--puppy-size) * .05) solid #fff; isolation: isolate;
+    box-shadow: 0 0 0 1px #e6b2bd, 0 4px 13px #58273926, inset 0 0 0 calc(var(--puppy-size) * .032) #f8d3df;
     -webkit-touch-callout: none;
 }
 :host .ball:active { cursor: grabbing; }
-:host .ball img { width: 51px; height: auto; pointer-events: none; mix-blend-mode: multiply; }
-:host .ball i, :host .phase:before { content: ""; display: inline-block; background: var(--dot); border-radius: 50%; }
-:host .ball i { width: 15px; height: 15px; border: 2.5px solid white; position: absolute; bottom: -1px; right: 0; }
+:host .puppy-art img { width: 91%; height: auto; pointer-events: none; mix-blend-mode: multiply; }
+:host .puppy-art i, :host .phase:before { content: ""; display: inline-block; background: var(--dot); border-radius: 50%; }
+:host .puppy-art i { width: 27%; height: 27%; border: calc(var(--puppy-size) * .044) solid white; position: absolute; bottom: -1px; right: 0; }
 :host #puppy-panel {
     overflow: auto; scroll-padding-top: 100px; overscroll-behavior: contain; background: #fffdfa;
     border: 1px solid #f7e5e4; border-radius: 24px; scrollbar-width: thin; scrollbar-color: #e7c6cd transparent;
@@ -103,6 +104,12 @@
 :host details[open] summary svg:last-child { transform: rotate(180deg); }
 :host details[open] { padding-bottom: 18px; }
 :host details[open] summary { border-bottom: 1px solid #efe4e3; }
+:host .size-control { display: grid; grid-template-columns: minmax(0,1fr) 88px; gap: 12px; align-items: center; min-height: 104px; border-bottom: 1px solid #efe4e3; }
+:host .size-control .puppy-art { position: relative; justify-self: center; pointer-events: none; }
+:host .size-control label { font-size: 13px; }
+:host .size-control output { font-weight: 600; color: var(--rose); }
+:host #pt-size { display: block; width: 100%; height: 32px; cursor: pointer; accent-color: var(--rose); touch-action: pan-y; }
+:host [data-size-reset] { font-size: 12px; min-height: 24px; color: var(--rose); }
 :host .alias { display:block; font-size: 13px; margin: 14px 0 7px; }
 :host .alias input { width:100%; padding: 9px 10px; border: 1px solid #ebdfdb; border-radius: 9px; margin-top: 6px; }
 @media (hover:hover) {

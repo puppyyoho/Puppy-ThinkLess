@@ -1,9 +1,9 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, prepare, instruction, readUsage, phase, compare } from './core.js?v=1.3.0';
-import { mountFloating } from './floating.js?v=1.3.0';
+import { defaults, normalize, matches, prepare, instruction, readUsage, phase, compare, fragmentEstimate } from './core.js?v=1.3.1';
+import { mountFloating } from './floating.js?v=1.3.1';
 
-import { snapshot, historyPanel } from './history.js?v=1.3.0';
-import { stallGuard } from './resume.js?v=1.3.0';
+import { snapshot, historyPanel } from './history.js?v=1.3.1';
+import { stallGuard } from './resume.js?v=1.3.1';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -21,8 +21,8 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=1.3.0', import.meta.url).href}">
-<button class="ball" type="button" aria-label="Puppy ThinkLess，点开面板，拖动可移动" title="Puppy ThinkLess · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
+<link rel="stylesheet" href="${new URL('./style.css?v=1.3.1', import.meta.url).href}">
+<button class="ball puppy-art" type="button" aria-label="Puppy ThinkLess，点开面板，拖动可移动" title="Puppy ThinkLess · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
  <img alt="" src="${puppy}" draggable="false"><i></i>
 </button>
 <section id="puppy-panel" role="dialog" aria-label="Puppy ThinkLess" hidden>
@@ -56,6 +56,7 @@ panel.innerHTML = `
    <div class="line"><h3>思考用量</h3><button data-history></button><span class="phase" role="status" data-phase></span></div>
    <div class="line count"><div><b data-stats>—</b><span data-target></span> <span>tokens</span></div><span data-result></span></div>
    <div class="track"><div data-bar></div></div>
+   <small data-estimate></small>
    <div class="times">
     <div><b data-reason>—</b>首个推理片段</div>
     <div><b data-first>—</b>正文首字</div>
@@ -69,13 +70,21 @@ panel.innerHTML = `
   <small data-resume-note>单聊流式回复最多尝试一次，会额外发起请求。</small>
   <details>
    <summary>${icon('<path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="18" r="2.2"/>',16)}更多设置${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+   <div class="size-control">
+    <div>
+     <div class="line"><label for="pt-size">悬浮球大小</label><output for="pt-size"></output></div>
+     <input id="pt-size" type="range" min="28" max="80" value="44">
+     <button type="button" data-size-reset>恢复默认</button>
+    </div>
+    <div class="puppy-art" aria-hidden="true"><img alt="" src="${puppy}" draggable="false"><i></i></div>
+   </div>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
    <small>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v1.3.0</small>
+   <small>OpenAI 兼容 / Vertex AI · v1.3.1</small>
   </details>
  </main>
  <section data-archive hidden>
@@ -115,7 +124,7 @@ function reset() {
     ui.state(off ? 'off' : 'idle');
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
     for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
-    for (const k of ['result','extra','status','preset']) $p('[data-'+k+']').textContent = '';
+    for (const k of ['result','extra','status','preset','estimate']) $p('[data-'+k+']').textContent = '';
     $p('[data-target]').textContent = instruction(s) ? ' / ' + s.budget : '';
     $p('[data-bar]').style.width = '0%';
     $p('.track').hidden = !instruction(s) || s.budget === 0;
@@ -156,10 +165,14 @@ function draw(r, now, done) {
     const warn = r.failure || r.error || r.unconfirmed || ['length','content_filter'].includes(r.finish);
     ui.state(warn ? 'warn' : !done ? 'busy' : r.target != null && r.thoughts > r.target ? 'over' : 'done');
     $p('[data-phase]').textContent = phase(r, done);
-    $p('[data-stats]').textContent = r.thoughts ?? (done ? '—' : '…');
-    $p('[data-target]').textContent = r.target != null ? ' / ' + r.target : '';
+    const estimate = fragmentEstimate(r);
+    $p('[data-stats]').textContent = estimate != null ? '≈ ' + estimate : r.thoughts ?? (done ? '—' : '…');
+    $p('[data-target]').textContent = estimate == null && r.target != null ? ' / ' + r.target : '';
+    $p('[data-estimate]').textContent = estimate == null ? '' : done
+        ? '接口未提供思考分项。片段可能只是摘要，无法判断实际用量是否达标。'
+        : '等待接口回传思考分项，当前仅按片段长度估算。';
     $p('[data-result]').textContent = compare(r, done).replace('下方流式用量','流式用量');
-    $p('.track').hidden = !(r.target > 0);
+    $p('.track').hidden = estimate != null || !(r.target > 0);
     if (r.target > 0 && r.thoughts != null) {
         $p('[data-bar]').style.width = Math.min(100, 100 * r.thoughts / r.target) + '%';
     }

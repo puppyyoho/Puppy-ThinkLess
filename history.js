@@ -1,4 +1,4 @@
-import { phase } from './core.js?v=1.3.0';
+import { phase, fragmentEstimate } from './core.js?v=1.3.1';
 
 const key = 'puppyThinkLess.stats.v1';
 const limit = 50;
@@ -10,6 +10,7 @@ export function snapshot(r, duration) {
     return {
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
+        fragmentEstimate: fragmentEstimate(r),
         first: r.first, reasoningAt: r.reasoningAt, duration,
         words: r.words, chars: r.chars, closed: !!r.closed,
     };
@@ -64,8 +65,10 @@ export function historyPanel(root, onDelete) {
             };
             line.append(title, remove);
             const stat = document.createElement('div');
-            stat.textContent = '思考 ' + (row.thoughts ?? '—') + (row.target == null ? '' : ' / ' + row.target) +
-                ' tokens · ' + (names[row.mode] || '') + ' · ' + row.status;
+            const usage = row.thoughts == null && row.fragmentEstimate != null
+                ? '回传片段估算 ≈ ' + row.fragmentEstimate
+                : '思考 ' + (row.thoughts ?? '—') + (row.target == null ? '' : ' / ' + row.target);
+            stat.textContent = usage + ' tokens · ' + (names[row.mode] || '') + ' · ' + row.status;
             const metrics = document.createElement('small');
             metrics.textContent = '首个推理 ' + sec(row.reasoningAt) + ' · 首字 ' + sec(row.first) + ' · 总计 ' + sec(row.duration);
             const extra = document.createElement('small');

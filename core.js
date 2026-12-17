@@ -99,7 +99,65 @@ export function prepare(d, s, yaml) {
 }
 
 function count(...values) {
-    return values.find(n => Number.isSafeInteger(n) && n >= 0);
+    for (const value of values) {
+        const n = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
+        if (Number.isSafeInteger(n) && n >= 0) return n;
+    }
+}
+
+function collectUsage(data, r) {
+    // Counters are snapshots. A relay may send both OpenAI and Gemini metadata.
+    for (const source of [data, data?.response, data?.interaction]) {
+        if (!source) continue;
+        const u = source.usage;
+        const total = count(u?.completion_tokens, u?.output_tokens, u?.completionTokens, u?.outputTokens);
+        if (total != null) r.total = total;
+        for (const m of [source.usageMetadata, source.usage_metadata, u?.usageMetadata, u?.usage_metadata, u]) {
+            if (!m || typeof m !== 'object') continue;
+            const n = count(m.completion_tokens_details?.reasoning_tokens, m.output_tokens_details?.reasoning_tokens,
+                m.completionTokensDetails?.reasoningTokens, m.outputTokensDetails?.reasoningTokens,
+                m.completion_tokens_details?.thinking_tokens, m.output_tokens_details?.thinking_tokens,
+                m.reasoning_tokens, m.reasoningTokens, m.thinking_tokens, m.thoughts_tokens,
+                m.total_thought_tokens, m.thoughtsTokenCount, m.thoughts_token_count);
+            if (n != null) r.thoughts = n;
+            const candidates = count(m.candidatesTokenCount, m.candidates_token_count);
+            if (candidates != null) r.candidates = candidates;
+        }
+    }
+}
+
+// Rough length of returned fragments only. Never infer hidden usage from time,
+// total output, signatures, or the visible preset. No text leaves the browser.
+function measureFragment(r, text) {
+    if (typeof text !== 'string' || !text || r.thoughts != null) return;
+    let units = 0;
+    for (const c of text) units += c.codePointAt(0) < 128 ? 1 : 4;
+    r.fragmentUnits = (r.fragmentUnits || 0) + units;
+}
+
+function collectFragments(r, msg, parts, elapsed) {
+    const plain = [msg?.reasoning_content, msg?.reasoning, msg?.thinking].find(x => typeof x === 'string' && x);
+    const details = Array.isArray(msg?.reasoning_details) ? msg.reasoning_details : [];
+    const thoughts = parts.filter(p => p?.thought === true && p.text);
+    if (!plain && !details.length && !thoughts.length) return;
+    if (r.stream) {
+        r.reasoningAt ??= elapsed;
+        r.last = elapsed;
+    }
+    // Relays often duplicate one fragment in several fields of the same event.
+    if (plain) measureFragment(r, plain);
+    else if (thoughts.length) {
+        for (const p of thoughts) measureFragment(r, p.text);
+    } else {
+        for (const detail of details) {
+            if (detail?.type === 'reasoning.text') measureFragment(r, detail.text);
+            if (detail?.type === 'reasoning.summary') measureFragment(r, detail.summary);
+        }
+    }
+}
+
+export function fragmentEstimate(r) {
+    return r.thoughts == null && r.fragmentUnits > 0 ? Math.ceil(r.fragmentUnits / 4) : undefined;
 }
 
 // Only count letters and digits inside the visible preset block. Carry at
@@ -130,18 +188,12 @@ function countPreset(r, text) {
 }
 
 export function collect(data, r, elapsed) {
-    const u = data?.usage ?? data?.response?.usage ?? data?.interaction?.usage;
-    const n = count(u?.completion_tokens_details?.reasoning_tokens, u?.output_tokens_details?.reasoning_tokens,
-        u?.reasoning_tokens, u?.total_thought_tokens, data?.usageMetadata?.thoughtsTokenCount,
-        data?.usage_metadata?.thoughts_token_count, u?.thoughtsTokenCount, u?.thoughts_token_count);
-    // Streaming usage is a snapshot. Never add repeated counters together.
-    if (n != null) r.thoughts = n;
-    const total = count(u?.completion_tokens, u?.output_tokens);
-    if (total != null) r.total = total;
+    collectUsage(data, r);
     const choice = data?.choices?.[0];
     const delta = choice?.delta;
     const candidate = data?.candidates?.[0];
-    const parts = candidate?.content?.parts || [];
+    const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
+    collectFragments(r, delta ?? choice?.message, parts, elapsed);
     const content = delta?.content ?? choice?.message?.content ?? choice?.text ??
         parts.filter(part => !part.thought).map(part => part.text || '').join('');
     if (r.words > 0 || r.watch) countPreset(r, content);
@@ -155,16 +207,6 @@ export function collect(data, r, elapsed) {
         if (!['stop','length','content_filter'].includes(r.finish)) r.error = true;
     }
     if (data?.promptFeedback?.blockReason) r.error = true;
-    if (r.stream && parts.some(p => p.thought && p.text)) {
-        r.reasoningAt ??= elapsed;
-        r.last = elapsed;
-    }
-    const candidates = count(data?.usageMetadata?.candidatesTokenCount, data?.usage_metadata?.candidates_token_count);
-    if (candidates != null) r.candidates = candidates;
-    if (delta?.reasoning_content || delta?.reasoning || delta?.reasoning_details?.length) {
-        r.reasoningAt ??= elapsed;
-        r.last = elapsed;
-    }
     if (delta?.content || (r.stream && content)) {
         r.first ??= elapsed;
         r.last = elapsed;
@@ -226,8 +268,10 @@ export function phase(r, done) {
 
 export function compare(r, done) {
     if (r.thoughts == null) {
+        if (fragmentEstimate(r) != null) return '仅估算回传片段';
         if (!done) return '等待用量回传';
         if (r.failure || r.error) return '统计不可用';
+        if (r.total != null || r.candidates != null) return '未返回思考分项';
         return r.stream && !r.vertex && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
     }
     if (!done) return '接口已回传用量';

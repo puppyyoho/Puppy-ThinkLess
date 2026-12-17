@@ -1,13 +1,16 @@
-// Position is per browser. Chat settings and mobile/desktop layouts stay independent.
+// Position and size are local to this browser.
 export function mountFloating(host, root) {
     const find = selector => root.querySelector(selector);
     const ball = find('.ball');
     const card = find('#puppy-panel');
     const pin = find('[data-pin]');
+    const size = find('#pt-size');
+    const sizeLabel = find('output[for="pt-size"]');
     const key = 'puppyThinkLess.launcher.v1';
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
     let prefs = {};
     try { prefs = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+    if (typeof prefs !== 'object' || Array.isArray(prefs)) prefs = {};
     const save = () => { try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {} };
     const menu = document.createElement('div');
     menu.className = 'inline-drawer';
@@ -27,19 +30,44 @@ export function mountFloating(host, root) {
     container?.append(menu);
     const vv = window.visualViewport;
     let drag = null;
+    if (Number.isFinite(prefs.size)) size.value = String(prefs.size);
+    function applySize() {
+        prefs.size = size.valueAsNumber;
+        host.style.setProperty('--puppy-size', size.value + 'px');
+        sizeLabel.value = size.value + ' px';
+        size.setAttribute('aria-valuetext', size.value + ' 像素');
+    }
+    applySize();
+    size.oninput = () => {
+        applySize();
+        // Keep the slider still under the pointer until release.
+        placeBall();
+        save();
+    };
+    size.onchange = () => place();
+    find('[data-size-reset]').onclick = () => {
+        size.value = size.defaultValue;
+        applySize();
+        place();
+        save();
+    };
     function bounds() {
         const x = (vv?.offsetLeft ?? 0) + 10;
         const y = (vv?.offsetTop ?? 0) + 10;
         const w = Math.max(1, (vv?.width ?? innerWidth) - 20);
         const h = Math.max(1, (vv?.height ?? innerHeight) - 20);
-        return {x, y, w, h, dx: Math.max(1, w - (ball.offsetWidth || 58)), dy: Math.max(1, h - (ball.offsetHeight || 58))};
+        return {x, y, w, h, dx: Math.max(1, w - prefs.size), dy: Math.max(1, h - prefs.size)};
     }
-    function place() {
+    function placeBall() {
         const {x,y,w,h,dx,dy} = bounds();
         const left = x + clamp(Number.isFinite(prefs.x) ? prefs.x : .985, 0, 1) * dx;
         const top = y + clamp(Number.isFinite(prefs.y) ? prefs.y : .62, 0, 1) * dy;
         ball.style.left = Math.round(left) + 'px';
         ball.style.top = Math.round(top) + 'px';
+        return {x,y,w,h,left,top};
+    }
+    function place() {
+        const {x,y,w,h,left,top} = placeBall();
         if (card.hidden) return;
         const width = Math.min(w, 362);
         const right = left + ball.offsetWidth + 10;
@@ -50,7 +78,7 @@ export function mountFloating(host, root) {
         card.style.width = width + 'px';
         card.style.maxHeight = h + 'px';
         const ch = card.offsetHeight;
-        const cy = side ? clamp(top + 28 - ch * .55, y, y + h - ch) : y + (h - ch) / 2;
+        const cy = side ? clamp(top + prefs.size / 2 - ch * .55, y, y + h - ch) : y + (h - ch) / 2;
         card.style.left = Math.round(cx) + 'px';
         card.style.top = Math.round(cy) + 'px';
         ball.style.visibility = side ? '' : 'hidden';
@@ -122,7 +150,7 @@ export function mountFloating(host, root) {
     };
     launch.onclick = () => toggle(true);
     reset.onclick = () => {
-        prefs = {};
+        prefs = {size: prefs.size};
         visible.checked = true;
         ball.hidden = false;
         toggle(false);
