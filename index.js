@@ -1,9 +1,9 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, prepare, instruction, readUsage, phase, compare, fragmentEstimate } from './core.js?v=1.3.1';
-import { mountFloating } from './floating.js?v=1.3.1';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate } from './core.js?v=1.4.0';
+import { mountFloating } from './floating.js?v=1.4.0';
 
-import { snapshot, historyPanel } from './history.js?v=1.3.1';
-import { stallGuard } from './resume.js?v=1.3.1';
+import { snapshot, historyPanel } from './history.js?v=1.4.0';
+import { stallGuard } from './resume.js?v=1.4.0';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -21,14 +21,14 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=1.3.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=1.4.0', import.meta.url).href}">
 <button class="ball puppy-art" type="button" aria-label="Puppy ThinkLess，点开面板，拖动可移动" title="Puppy ThinkLess · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
  <img alt="" src="${puppy}" draggable="false"><i></i>
 </button>
 <section id="puppy-panel" role="dialog" aria-label="Puppy ThinkLess" hidden>
  <header>
   <div class="brand">Puppy <em>ThinkLess</em></div>
-  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>Gemini 4 Neon</div>
+  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>Neon · Carbon</div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
    <button class="icon" data-pin aria-label="固定面板" title="固定面板" aria-pressed="false">${icon('<path d="m15 3 6 6-2.5 1.5-4 4-.5 4-8.5-8.5 4-.5 4-4Z M9.5 14.5 3 21"/>',17)}</button>
@@ -84,7 +84,7 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v1.3.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v1.4.0</small>
   </details>
  </main>
  <section data-archive hidden>
@@ -207,7 +207,7 @@ window.fetch = function(input, init) {
                     const sent = hint && d.messages?.some(m => m.role === 'system' && typeof m.content === 'string' && m.content.includes(hint));
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
-                        mode: s.mode, vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
+                        mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
                         words: sent && s.preserve ? s.words : 0, target: sent ? s.budget : null };
                     check = guard.arm(r, d, init.signal);
                 }

@@ -1,4 +1,4 @@
-import { phase, fragmentEstimate } from './core.js?v=1.3.1';
+import { phase, fragmentEstimate } from './core.js?v=1.4.0';
 
 const key = 'puppyThinkLess.stats.v1';
 const limit = 50;
@@ -9,6 +9,7 @@ const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 export function snapshot(r, duration) {
     return {
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
+        family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
         first: r.first, reasoningAt: r.reasoningAt, duration,
@@ -73,6 +74,7 @@ export function historyPanel(root, onDelete) {
             metrics.textContent = '首个推理 ' + sec(row.reasoningAt) + ' · 首字 ' + sec(row.first) + ' · 总计 ' + sec(row.duration);
             const extra = document.createElement('small');
             const parts = [];
+            if (row.family) parts.push(row.family);
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
             if (row.candidates != null) parts.push('候选输出 ' + row.candidates + ' tokens');
             if (row.words) parts.push('预设 ' + (row.chars ?? '—') + ' / ' + row.words + ' 字' + (row.chars != null && !row.closed ? '（未闭合）' : ''));

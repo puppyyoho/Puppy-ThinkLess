@@ -1,0 +1,19 @@
+diff --git a/src/endpoints/backends/chat-completions.js b/src/endpoints/backends/chat-completions.js
+index 48705f0..0e72873 100644
+--- a/src/endpoints/backends/chat-completions.js
++++ b/src/endpoints/backends/chat-completions.js
+@@ -488,3 +488,3 @@ async function sendMakerSuiteRequest(request, response) {
+     const model = String(request.body.model);
+-    const puppyNeon = useVertexAi && request.body.puppy_neon === true && model === 'gemini-4-neon';
++    const puppyGemini4 = useVertexAi && request.body.puppy_neon === true && ['gemini-4-neon', 'gemini-4-carbon'].includes(model);
+     const stream = Boolean(request.body.stream);
+@@ -603,3 +603,3 @@ async function sendMakerSuiteRequest(request, response) {
+
+-        if (puppyNeon && request.body.puppy_neon_low === true && reasoningEffort === 'low') {
++        if (puppyGemini4 && request.body.puppy_neon_low === true && reasoningEffort === 'low') {
+             generationConfig.thinkingConfig = { thinkingLevel: 'LOW', includeThoughts: includeReasoning };
+@@ -787,3 +787,3 @@ async function sendMakerSuiteRequest(request, response) {
+             const reply = { choices: [{ 'message': { 'content': responseText } }], responseContent };
+-            if (puppyNeon && generateResponseJson.usageMetadata) {
++            if (puppyGemini4 && generateResponseJson.usageMetadata) {
+                 reply.usageMetadata = generateResponseJson.usageMetadata;

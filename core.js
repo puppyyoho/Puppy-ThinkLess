@@ -3,11 +3,18 @@ export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
 };
 
+export function modelFamily(model) {
+    if (typeof model !== 'string') return;
+    const id = model.trim().toLowerCase();
+    const match = id.match(/(?:^|[^a-z0-9])gemini[._ -]*4[._ -]*(neon|carbon)(?:$|[^a-z0-9])/);
+    if (match) return match[1] === 'carbon' ? 'Carbon' : 'Neon';
+    if (/^4[._ -]*carbon$/.test(id)) return 'Carbon';
+}
+
 export function matches(data, settings) {
     if (!['custom','vertexai'].includes(data?.chat_completion_source) || typeof data.model !== 'string') return false;
     const id = data.model.trim().toLowerCase();
-    return Boolean(id) && (id === settings.alias.trim().toLowerCase()
-        || /(?:^|[^a-z0-9])gemini[._ -]*4[._ -]*neon(?:$|[^a-z0-9])/.test(id));
+    return Boolean(id) && (id === settings.alias.trim().toLowerCase() || !!modelFamily(id));
 }
 
 export function normalize(old = {}) {
@@ -48,6 +55,7 @@ export function prepare(d, s, yaml) {
     const vertex = d.chat_completion_source === 'vertexai';
     const usage = s.usage && d.stream && !vertex;
     if (vertex) {
+        // Keep the v1.3 marker names for servers with the original Neon patch.
         patch.puppy_neon = true;
         notes.push('Vertex AI');
         if (low) {

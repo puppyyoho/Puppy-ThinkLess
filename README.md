@@ -1,6 +1,6 @@
 # Puppy ThinkLess
 
-SillyTavern 的 Gemini 4 Neon 原生思考调节面板。适用于 **聊天补全 → 自定义（兼容 OpenAI）或 Google Vertex AI**，支持带渠道前缀的模型 ID。仅影响匹配的请求，默认不改预设消息、正文上限或返回内容。
+SillyTavern 的 Gemini 4 Neon 和 Carbon 原生思考调节面板。适用于 **聊天补全 → 自定义（兼容 OpenAI）或 Google Vertex AI**，支持带渠道前缀的模型 ID。仅影响匹配的请求，默认不改预设消息、正文上限或返回内容。
 
 ## 安装
 
@@ -11,6 +11,12 @@ https://github.com/puppyyoho/Puppy-ThinkLess.git
 ```
 
 手动安装时，把包含 manifest.json 的文件夹放到当前用户的 extensions 目录下。两种安装方式任选一种，避免重复加载。
+
+## v1.4.0 更新
+
+- 新增 Gemini 4 Carbon。选择中转实际提供的模型 ID 即可，插件自动识别 `gemini-4-carbon`、`pg-gemini-4-carbon`、`google/gemini-4-carbon` 和 `4carbon`。其他别名可填入「更多设置 → 额外匹配的模型 ID」。插件不改写模型 ID。
+- Neon 和 Carbon 共用面板设置。两者都支持调低思考、预设篇幅提醒、统计和可选的停顿续写。新记录会标明识别出的模型系列，旧记录原样保留。
+- 自定义 OpenAI 兼容接口直接更新扩展即可。使用旧版 Vertex 补丁的站点请参考下方升级步骤。
 
 ## v1.3.1 更新
 
@@ -29,20 +35,29 @@ https://github.com/puppyyoho/Puppy-ThinkLess.git
 
 ## Vertex AI
 
-选择酒馆的 Google Vertex AI 接口和 `gemini-4-neon` 模型。保留酒馆的认证与地区配置。插件可以处理 Vertex 原生流式片段和用量回传。候选输出与思考用量单独显示。Vertex 不使用 OpenAI 的 `stream_options`。
+选择酒馆的 Google Vertex AI 接口，使用完整模型 ID `gemini-4-neon` 或 `gemini-4-carbon`。保留酒馆的认证与地区配置。插件可以处理 Vertex 原生流式片段和用量回传。候选输出与思考用量单独显示。Vertex 不使用 OpenAI 的 `stream_options`。
 
 SillyTavern 1.19.0 的后端仅为部分旧型号转发思考配置，且非流式回复默认会丢失用量。未适配时可以用软目标和流式统计，「请求 LOW」只表示客户端提出请求。[Google 的 Neon 文档](https://docs.cloud.google.com/gemini/platform/models/guides/gemini-4-neon)列出了支持的档位。
 
 ### 可选的酒馆后端补丁
 
-仅限使用上述旧版后端的 Vertex 站点管理员。扩展不会自动修改酒馆源码。若酒馆已原生支持 Neon，请跳过。需先备份 `src/endpoints/backends/chat-completions.js`。在酒馆根目录运行以下命令，路径按实际用户目录调整，检查失败时不要强制套用。
+仅限使用上述旧版后端的 Vertex 站点管理员。扩展不会自动修改酒馆源码。若酒馆已原生支持所选模型，请跳过。需先备份 `src/endpoints/backends/chat-completions.js`。在酒馆根目录运行与当前状态对应的一组命令，路径按实际用户目录调整，检查失败时不要强制套用。
+
+**已安装 v1.3.x 的 Neon 补丁**，只需应用增量补丁。
+
+```sh
+git apply --check --ignore-space-change data/default-user/extensions/Puppy-ThinkLess/vertex-carbon-upgrade.patch
+git apply --ignore-space-change data/default-user/extensions/Puppy-ThinkLess/vertex-carbon-upgrade.patch
+```
+
+**从未安装过补丁**，使用完整补丁。
 
 ```sh
 git apply --check --ignore-space-change data/default-user/extensions/Puppy-ThinkLess/vertex-low.patch
 git apply --ignore-space-change data/default-user/extensions/Puppy-ThinkLess/vertex-low.patch
 ```
 
-重启酒馆服务后生效。补丁仅对扩展标记的 Vertex Neon 请求转发 LOW 和非流式用量。升级酒馆前可用 `git apply -R --ignore-space-change data/default-user/extensions/Puppy-ThinkLess/vertex-low.patch` 撤销。更新酒馆后请重新核对兼容性。
+重启酒馆服务后生效。补丁仅对扩展标记的 Vertex Neon 和 Carbon 请求转发 LOW 和非流式用量。升级酒馆前可用 `git apply -R --ignore-space-change data/default-user/extensions/Puppy-ThinkLess/vertex-low.patch` 撤销。更新酒馆后请重新核对兼容性。
 
 ## 悬浮球
 
@@ -81,7 +96,7 @@ git apply --ignore-space-change data/default-user/extensions/Puppy-ThinkLess/ver
 
 [Google 思考参数](https://aistudio.google.com/docs/thinking) · [OpenAI 兼容映射](https://aistudio.google.com/docs/openai)
 
-Neon 的最低档为 low，软目标没有硬性保证。降低总输出上限可能截断正文。插件不修改 max_tokens 或 max_completion_tokens。
+[Google 模型档位表](https://docs.cloud.google.com/gemini/platform/models/gemini/choosing-a-model)列出的 Neon 和 Carbon 最低档均为 LOW。软目标没有硬性保证。降低总输出上限可能截断正文。插件不修改 max_tokens 或 max_completion_tokens。
 
 ## 隐私与兼容性
 
