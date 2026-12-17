@@ -1,72 +1,84 @@
 import { yaml } from '/lib.js';
-import { defaults, matches, prepare, instruction, readUsage, phase, compare } from './core.js?v=1.1.0';
+import { defaults, matches, prepare, instruction, readUsage, phase, compare } from './core.js?v=1.2.0';
+import { mountFloating } from './floating.js?v=1.2.0';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
 const s = ctx.extensionSettings[key] = { ...defaults, ...ctx.extensionSettings[key] };
-const panel = document.createElement('div');
-panel.id = 'puppy-thinkless';
-panel.className = 'inline-drawer';
-panel.innerHTML = `
-<div class="inline-drawer-toggle inline-drawer-header">
-  <b><i class="fa-solid fa-paw"></i> Puppy ThinkLess</b>
-  <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
-</div>
-<div class="inline-drawer-content">
- <div class="pt-body">
-  <div class="pt-top"><strong>原生思考</strong><span data-badge></span></div>
-  <label>工作模式
-   <select class="text_pole" data-k="mode">
-    <option value="off">关闭 · 使用酒馆原设置</option>
-    <option value="low">仅调低 · 原样保留预设</option>
-    <option value="soft">调低 + Token 软目标</option>
-    <option value="prompt">仅软目标 · 兼容模式</option>
-   </select>
-  </label>
-  <div data-soft>
-   <div class="pt-top"><label for="pt-count">原生思考软目标</label>
-   <input id="pt-count" class="text_pole" type="number" min="1" max="8192" step="1" data-k="budget"></div>
-   <div class="pt-nums">${[32,64,128,256].map(n => '<button type="button" data-n="'+n+'">'+n+'</button>').join('')}</div>
-   <small>只通过提示词提出目标。实际用量可能更高。</small>
-  </div>
-  <label data-keep class="checkbox_label"><input type="checkbox" data-k="preserve">强调完整保留预设格式与篇幅</label>
-  <section class="pt-log">
-   <div class="pt-top"><strong>原生思考统计</strong><span data-phase role="status"></span></div>
-   <small data-status></small>
-   <div data-report hidden>
-    <div class="pt-top pt-counts"><b data-stats></b><span data-result></span></div>
-    <div data-track hidden><div data-bar></div></div>
-    <div class="pt-times">
-     <div>首个推理片段<b data-reason></b></div>
-     <div>正文首字<b data-first></b></div>
-     <div>总耗时<b data-time></b></div>
-    </div>
-    <small data-extra></small>
-   </div>
-  </section>
-  <label class="checkbox_label" data-option><input type="checkbox" data-k="usage">流式请求附加用量统计</label>
-  <details><summary>适用模型与统计设置</summary>
-   <small>仅用于自定义 OpenAI 兼容接口。自动匹配 Gemini 4 Neon，支持渠道前缀。</small>
-   <label>额外匹配一个模型 ID
-     <input type="text" class="text_pole" placeholder="可选，完整名称" data-k="alias" autocomplete="off">
-   </label>
-   <label class="checkbox_label"><input type="checkbox" data-k="monitor">本地读取返回的用量</label>
-   <small>若中转不支持 include_usage，请关闭流式用量。等待耗时包含网络和排队，无法单独测出模型内部推理时长。</small>
-  </details>
- </div>
-</div>`;
+const puppy = new URL('./puppy.png', import.meta.url).href;
+const icon = (paths, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${paths}</svg>`;
+const modes = [
+    ['off','关闭','沿用酒馆原设置'],
+    ['low','仅调低','请求 low，保持预设原样'],
+    ['soft','调低＋目标','请求 low，附加软目标'],
+    ['prompt','仅目标','仅附加软目标，兼容不支持 low 的中转'],
+];
+const host = document.createElement('div');
+host.id = 'puppy-thinkless';
+const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
+panel.innerHTML = `
+<link rel="stylesheet" href="${new URL('./style.css?v=1.2.0', import.meta.url).href}">
+<button class="ball" type="button" aria-label="Puppy ThinkLess，点开面板，拖动可移动" title="Puppy ThinkLess · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
+ <img alt="" src="${puppy}" draggable="false"><i></i>
+</button>
+<section id="puppy-panel" role="dialog" aria-label="Puppy ThinkLess" hidden>
+ <header>
+  <div class="brand">Puppy <em>ThinkLess</em></div>
+  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>Gemini 4 Neon</div>
+  <img class="mascot" alt="" src="${puppy}" draggable="false">
+  <div class="actions">
+   <button class="icon" data-pin aria-label="固定面板" title="固定面板" aria-pressed="false">${icon('<path d="m15 3 6 6-2.5 1.5-4 4-.5 4-8.5-8.5 4-.5 4-4Z M9.5 14.5 3 21"/>',17)}</button>
+   <button class="icon" data-close aria-label="关闭面板" title="关闭面板">${icon('<path d="m6 6 12 12M6 18 18 6"/>')}</button>
+  </div>
+ </header>
+ <main>
+  <div class="line"><h3>原生思考</h3><span data-badge></span></div>
+  <div class="modes" role="group" aria-label="工作模式">
+   ${modes.map(([k,label,tip])=>`<button data-mode="${k}" title="${tip}">${label}</button>`).join('')}
+  </div>
+  <div data-soft>
+   <div class="line"><label for="pt-count">软目标 <span>Tokens</span></label>
+    <div class="edit"><input id="pt-count" aria-label="自定义软目标" type="number" min="1" max="8192" step="1" inputmode="numeric" data-k="budget">${icon('<path d="m5 15 12-12 4 4-12 12-6 2Z M14 6l4 4"/>',13)}</div>
+   </div>
+   <div class="nums">${[32,64,128,256].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>
+   <label class="switch">保留预设格式与篇幅<input type="checkbox" role="switch" data-k="preserve"></label>
+  </div>
+  <section class="log" aria-label="原生思考统计">
+   <div class="line"><h3>思考用量</h3><span class="phase" role="status" data-phase></span></div>
+   <div class="line count"><div><b data-stats>—</b><span data-target></span> <span>tokens</span></div><span data-result></span></div>
+   <div class="track"><div data-bar></div></div>
+   <div class="times">
+    <div><b data-reason>—</b>首个推理片段</div>
+    <div><b data-first>—</b>正文首字</div>
+    <div><b data-time>—</b>总耗时</div>
+   </div>
+   <small data-extra></small>
+   <small data-status></small>
+  </section>
+  <details>
+   <summary>${icon('<path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="18" r="2.2"/>',16)}更多设置${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+   <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
+   <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
+   <small>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
+   <label class="alias">额外匹配的模型 ID
+    <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
+   </label>
+   <small>自定义 OpenAI 兼容接口 · v1.2.0</small>
+  </details>
+ </main>
+</section>`;
+const ui = mountFloating(host, panel);
 function sync() {
     const soft = Boolean(instruction(s));
     $p('[data-soft]').hidden = !soft;
-    $p('[data-keep]').hidden = !soft;
     $p('[data-option]').hidden = !s.monitor || s.mode === 'off';
-    $p('[data-badge]').textContent = ({off:'已关闭', low:'LOW', soft:'LOW + '+s.budget, prompt:'目标 '+s.budget})[s.mode];
+    $p('[data-badge]').textContent = ({off:'沿用酒馆设置', low:'LOW · 不改预设', soft:'LOW + 软目标', prompt:'兼容模式'})[s.mode];
     for (const field of panel.querySelectorAll('[data-k]')) {
         if (field.type === 'checkbox') field.checked = s[field.dataset.k];
         else field.value = s[field.dataset.k];
     }
-    $p('[data-k="usage"]').disabled = !s.monitor || s.mode === 'off';
+    for (const btn of panel.querySelectorAll('[data-mode]')) btn.setAttribute('aria-pressed', String(btn.dataset.mode === s.mode));
     for (const btn of panel.querySelectorAll('[data-n]')) btn.setAttribute('aria-pressed', String(+btn.dataset.n === s.budget));
 }
 let generation = 0;
@@ -74,9 +86,13 @@ let timer;
 function reset() {
     generation++;
     clearInterval(timer);
-    $p('[data-report]').hidden = true;
+    const off = s.mode === 'off' || !s.monitor;
+    ui.state(off ? 'off' : 'idle');
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
-    $p('[data-status]').textContent = '';
+    for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
+    for (const k of ['result','extra','status']) $p('[data-'+k+']').textContent = '';
+    $p('[data-target]').textContent = instruction(s) ? ' / ' + s.budget : '';
+    $p('[data-bar]').style.width = '0%';
 }
 function changed() {
     if (!s.monitor) s.usage = false;
@@ -92,13 +108,14 @@ panel.addEventListener('change', e => {
     if (k === 'budget') s.budget = Math.max(1, Math.min(8192, Math.round(+s.budget || 64)));
     changed();
 });
+for (const btn of panel.querySelectorAll('[data-mode]')) btn.addEventListener('click', () => {
+    if (btn.dataset.mode !== s.mode) { s.mode = btn.dataset.mode; changed(); }
+});
 for (const btn of panel.querySelectorAll('[data-n]')) btn.addEventListener('click', () => {
-    s.budget = +btn.dataset.n;
-    changed();
+    if (+btn.dataset.n !== s.budget) { s.budget = +btn.dataset.n; changed(); }
 });
 sync();
 reset();
-(document.querySelector('#extensions_settings2') || document.querySelector('#extensions_settings')).append(panel);
 
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     if (s.mode === 'off' || !matches(data, s)) return;
@@ -109,12 +126,12 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
 
 const seconds = value => value == null ? '—' : value.toFixed(1) + ' 秒';
 function draw(r, now, done) {
-    $p('[data-report]').hidden = false;
+    const warn = r.failure || r.error || r.unconfirmed || ['length','content_filter'].includes(r.finish);
+    ui.state(warn ? 'warn' : !done ? 'busy' : r.thoughts > r.target && r.target ? 'over' : 'done');
     $p('[data-phase]').textContent = phase(r, done);
-    const amount = r.thoughts ?? (done ? '未返回' : '…');
-    $p('[data-stats]').textContent = amount + (r.target ? ' / ' + r.target : '') + ' tokens';
-    $p('[data-result]').textContent = compare(r, done);
-    $p('[data-track]').hidden = !r.target || r.thoughts == null;
+    $p('[data-stats]').textContent = r.thoughts ?? (done ? '—' : '…');
+    $p('[data-target]').textContent = r.target ? ' / ' + r.target : '';
+    $p('[data-result]').textContent = compare(r, done).replace('下方流式用量','流式用量');
     if (r.target && r.thoughts != null) {
         $p('[data-bar]').style.width = Math.min(100, 100 * r.thoughts / r.target) + '%';
     }

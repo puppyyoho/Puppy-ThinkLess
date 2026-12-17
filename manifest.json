@@ -4,9 +4,9 @@
     "requires": [],
     "optional": [],
     "js": "index.js",
-    "css": "style.css",
+    "css": "",
     "author": "Puppy",
-    "version": "1.1.0",
+    "version": "1.2.0",
     "auto_update": false,
     "homePage": "https://github.com/puppyyoho/Puppy-ThinkLess"
 }
