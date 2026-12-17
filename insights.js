@@ -87,8 +87,8 @@ export function presetCheck(r, done) {
     return '预设记录 ' + measured + issue;
 }
 
-export const routes = {standard:'标准 LOW', google:'Google 专属', vertex:'Vertex 原生', prompt:'无调低参数', skip:'未确认注入'};
-export const modes = { low:'仅调低', soft:'调低＋目标', prompt:'仅目标', direct:'直接创作' };
+export const routes = {standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'未确认注入'};
+export const modes = { low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作' };
 export function strategy(row) {
     const target = row.target == null ? '' : ' ' + row.target;
     const expected = row.protect ? ' · ' + (row.words || '仅标签') + (row.words ? ' 字' : '') : '';

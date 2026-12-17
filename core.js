@@ -181,7 +181,7 @@ export function prepare(d, s, yaml) {
                     } else {
                         body.extra_body = {...extra, google: {...google, thinking_config: {thinking_level:'low', include_thoughts:false}}};
                         injected = true;
-                        notes.push('Google 专属 low · 不请求推理摘要');
+                        notes.push('谷歌模式 low · 不请求推理摘要');
                     }
                 } else if (keys.includes('reasoning_effort')) notes.push('排除列表阻止了 low');
                 else {

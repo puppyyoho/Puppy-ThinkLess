@@ -1,4 +1,4 @@
-// node tests/beta.mjs (Node 22+). JSON is the YAML subset used by these fixtures.
+// node tests/release.mjs (Node 22+). JSON is the YAML subset used by these fixtures.
 import assert from 'node:assert/strict';
 import {normalize, prepare, routeOf, withPresetMinimum, collect, readUsage} from '../core.js';
 import {snapshot} from '../history.js';

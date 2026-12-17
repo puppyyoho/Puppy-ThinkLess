@@ -199,6 +199,7 @@
 :host [data-choices] { display: grid; gap: 7px; }
 :host [data-choice] { display: flex; gap: 8px; align-items: center; justify-content: space-between; border-radius: 14px; padding: 11px 12px; background: #fbf6f3; border: 1px solid transparent; text-align: left; }
 :host [data-choice] small { margin-top: 3px; }
+:host [data-choice] .recommended { display: inline-block; vertical-align: middle; margin-left: 7px; padding: 2px 7px; border-radius: 999px; background: #fbe0e8; color: #963854; font-size: 11px; line-height: 1.35; font-weight: 600; }
 :host [data-choice] svg { flex: none; visibility: hidden; }
 :host [data-choice][aria-pressed=true] { background: #ffedf1; color: var(--rose); border-color: #edabc0; }
 :host [data-choice][aria-pressed=true] svg { visibility: visible; }

@@ -1,7 +1,7 @@
-import { phase, fragmentEstimate } from './core.js?v=2.0.0-beta.2';
-import { renderComparison, routes, modes as names, time as measured } from './insights.js?v=2.0.0-beta.2';
+import { phase, fragmentEstimate } from './core.js?v=2.0.0';
+import { renderComparison, routes, modes as names, time as measured } from './insights.js?v=2.0.0';
 
-const key = 'puppyThinkLess.beta.stats.v2';
+const key = 'puppyThinkLess.stats.v1';
 const limit = 50;
 const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 
@@ -51,11 +51,13 @@ export function historyPanel(root, onDelete) {
         clear.disabled = !rows.length;
         find('[data-recent]').setAttribute('aria-pressed', String(!comparing));
         find('[data-compare]').setAttribute('aria-pressed', String(comparing));
-        note.textContent = comparing && rows.length ? '最近 50 条测试记录。完成样本取中位数，括号内为有效样本数。思考只计接口实测。缺标签、未闭合或截断均不达标。' :
+        const comparable = comparing ? rows.filter(row => row.route) : [];
+        note.textContent = comparing && !comparable.length ? '暂无可对比的记录。完成一次 2.0 生成后再来看看。' :
+            comparing ? '最近 50 条记录中仅对比 2.0 起的样本。耗时和思考取完成样本的中位数，括号内为有效样本数。思考只计接口实测。缺标签、未闭合或截断均不达标。' :
             !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
-        if (comparing) return renderComparison(list, rows);
+        if (comparing) return renderComparison(list, comparable);
         for (const row of rows) {
             const item = document.createElement('article');
             const date = new Date(row.at);
@@ -85,12 +87,14 @@ export function historyPanel(root, onDelete) {
             if (row.route) parts.push(routes[row.route]);
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
             if (row.candidates != null) parts.push('候选输出 ' + row.candidates + ' tokens');
-            if (row.protect) parts.push('预设 ' + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
+            if (row.protect ?? (row.words > 0)) parts.push('预设 ' + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
                 (row.ambiguous ? '（多标签）' : row.chars == null ? '（未识别）' : row.malformed ? '（嵌套异常）' : !row.closed ? '（未闭合）' : row.chars < row.words ? '（不足）' : '（已闭合）'));
             extra.textContent = parts.join(' · ');
             const delivery = document.createElement('small');
             delivery.textContent = '响应头 ' + measured(row.headersAt) + ' · 首块 ' + measured(row.packetAt) + ' · 显示 ' + measured(row.displayAt);
-            item.append(line,stat,metrics,delivery,extra);
+            item.append(line,stat,metrics);
+            if (row.route) item.append(delivery);
+            item.append(extra);
             list.append(item);
         }
     }

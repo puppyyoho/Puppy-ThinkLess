@@ -312,7 +312,7 @@ export const sayings = `
 `.trim().split(/\n+/);
 
 const intervals = { rare: [35, 60], normal: [15, 35], often: [8, 15] };
-const deckKey = 'puppyThinkLess.beta.sayings.v2';
+const deckKey = 'puppyThinkLess.sayings.v1';
 
 export function makeDeck(cards) {
     let remaining = [];

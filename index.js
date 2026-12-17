@@ -1,27 +1,27 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates } from './core.js?v=2.0.0-beta.2';
-import { scan, mountTimings, observeDisplay, presetCheck, routes } from './insights.js?v=2.0.0-beta.2';
-import { mountFloating } from './floating.js?v=2.0.0-beta.2';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates } from './core.js?v=2.0.0';
+import { scan, mountTimings, observeDisplay, presetCheck, routes } from './insights.js?v=2.0.0';
+import { mountFloating } from './floating.js?v=2.0.0';
 
-import { snapshot, historyPanel } from './history.js?v=2.0.0-beta.2';
-import { stallGuard, trackOutput } from './resume.js?v=2.0.0-beta.2';
+import { snapshot, historyPanel } from './history.js?v=2.0.0';
+import { stallGuard, trackOutput } from './resume.js?v=2.0.0';
 
 const ctx = SillyTavern.getContext();
-const key = 'puppyThinkLessBeta2';
+const key = 'puppyThinkLess';
 const s = ctx.extensionSettings[key] = normalize(ctx.extensionSettings[key] ??
-    {...ctx.extensionSettings.puppyThinkLess, resume:false, preserve:true});
+    {...ctx.extensionSettings.puppyThinkLessBeta2, resume:false});
 const puppy = new URL('./puppy.png', import.meta.url).href;
 const icon = (paths, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${paths}</svg>`;
 const modes = [
-    ['low','仅调低','请求 LOW，保持预设原样。'],
-    ['soft','调低＋目标','请求 LOW，额外提示思考用量目标。'],
-    ['direct','直接创作','请求 LOW，从预设指定的首个栏目开始。'],
-    ['prompt','仅目标','只追加提示，适合不支持 LOW 的中转。'],
+    ['low','轻度压制','只调低思考参数，不追加提示词。'],
+    ['soft','加强压制','调低思考参数，再用提示词指定软目标。'],
+    ['direct','直接创作','调低思考参数，提示从预设首个可见栏目开篇。'],
+    ['prompt','提示词压制','只追加提示词，适合不支持调低参数的中转。'],
     ['off','关闭','沿用酒馆设置，停止插件统计。'],
 ];
 const transports = [
-    ['standard','标准 LOW','使用 reasoning_effort，适合常见兼容中转。'],
-    ['google','Google 专属','使用 extra_body，需中转支持 Google 参数。'],
+    ['standard','通用模式','通过 reasoning_effort 请求 LOW，适合常见的 OpenAI 兼容中转。'],
+    ['google','谷歌模式','通过 extra_body 传入谷歌参数，需中转支持。'],
 ];
 const chevron = icon('<path d="m9 6 6 6-6 6"/>',16);
 const host = document.createElement('div');
@@ -29,7 +29,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.0.0-beta.2', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.0.0', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -43,7 +43,7 @@ panel.innerHTML = `
 <section id="puppy-panel" role="dialog" aria-label="Puppy ThinkLess" hidden>
  <header>
   <div class="brand">Puppy <em>ThinkLess</em></div>
-  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.0 BETA · Neon / Carbon</div>
+  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.0 · Neon / Carbon</div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
    <button class="icon" data-pin aria-label="固定面板" title="固定面板" aria-pressed="false">${icon('<path d="m15 3 6 6-2.5 1.5-4 4-.5 4-8.5-8.5 4-.5 4-4Z M9.5 14.5 3 21"/>',17)}</button>
@@ -52,8 +52,8 @@ panel.innerHTML = `
  </header>
  <main>
   <div class="setting-rows">
-   <button type="button" data-page="mode">原生思考<span></span>${chevron}</button>
-   <button type="button" data-page="transport">参数模式<span></span>${chevron}</button>
+   <button type="button" data-page="mode">思考控制<span></span>${chevron}</button>
+   <button type="button" data-page="transport">参数注入方式<span></span>${chevron}</button>
   </div>
   <small data-route-note></small>
   <div data-soft>
@@ -132,7 +132,7 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.0.0-beta.2</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.0.0</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -301,7 +301,7 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
     const field = row.dataset.page;
     const tags = field === 'tagMode';
     const entries = tags ? [['auto','自动识别','跟随当前预设，用回复中的可见标签核对。']] : field === 'mode' ? modes : transports;
-    $p('#pt-page-name').textContent = tags ? '标签识别' : field === 'mode' ? '原生思考' : '参数模式';
+    $p('#pt-page-name').textContent = tags ? '标签识别' : field === 'mode' ? '思考控制' : '参数注入方式';
     $p('[data-tag-settings]').hidden = !tags;
     if (tags) {
         tagInput.value = s.tagMode === 'manual' ? s.tagName : recognized || (options.length === 1 ? options[0] : '');
@@ -316,7 +316,8 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
         button.type = 'button';
         button.dataset.choice = value;
         button.setAttribute('aria-pressed', String(s[field] === value));
-        button.innerHTML = `<div><b>${name}</b><small>${description}</small></div>${icon('<path d="m5 12 4 4L19 6"/>',20)}`;
+        const badge = value === 'soft' || value === 'standard' ? '<span class="recommended">推荐</span>' : '';
+        button.innerHTML = `<div><b>${name}</b>${badge}<small>${description}</small></div>${icon('<path d="m5 12 4 4L19 6"/>',20)}`;
         button.onclick = () => {
             if (tags) return chooseTag(null);
             if (s[field] !== value) { s[field] = value; changed(); }
