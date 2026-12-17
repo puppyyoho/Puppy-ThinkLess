@@ -243,28 +243,9 @@
 :host [data-tag-settings] h3 { font-size: 13px; }
 :host [data-route-note] { margin-top: 7px; }
 :host [data-budget] .line { margin-bottom: 5px; }
-:host .diagnostics { width: 100%; color: #724958; padding: 12px 0 8px; font-weight: 600; font-size: 13px; }
-:host [data-review] { color: var(--rose); font-size: 12px; }
-:host #pt-check { background: #f7f2ec; border-radius: 14px; padding: 12px; }
-:host #pt-check h3 { font-size: 13px; }
-:host #pt-check small + h3 { margin-top: 12px; }
-:host [data-scan] { margin: 6px 0; font-size: 13px; color: #9a5061; }
-:host [data-scan] article { margin: 6px 0; border-radius: 12px; background: #fffdfa; color: var(--ink); }
-:host [data-scan] button {
-    display: flex; align-items: center; gap: 9px; width: 100%; padding: 0 12px; min-height: 42px; font-weight: 650;
-}
-:host [data-scan] button span { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--rose); }
-:host [data-scan] button::after {
-    content: ''; width: 6px; height: 6px; border-right: 2px solid #b97c8d; border-bottom: 2px solid #b97c8d;
-    transform: rotate(45deg); margin: -3px 1px 0 0;
-}
-:host [data-scan] button[aria-expanded=true]::after { transform: rotate(225deg); margin-top: 3px; }
-:host [data-scan] article > div { padding: 0 12px 12px; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
-:host [data-scan] article > div > div + div { margin-top: 7px; }
-:host [data-scan] .excerpt { padding: 8px 10px; background: #fff2f3; border-radius: 8px; user-select: text; }
-:host [data-scan] .excerpt small { color: #865865; font-size: 11px; margin-bottom: 3px; }
-:host [data-scan] mark { color: #952f51; background: #fbd8e1; border-radius: 3px; font-weight: 650; }
-:host [data-scan] article b { color: var(--rose); margin-right: 7px; }
+:host [data-times-toggle] { width: 100%; color: #724958; padding: 12px 0 8px; font-weight: 600; font-size: 13px; }
+:host [data-times-toggle] span { color: var(--rose); font-size: 12px; }
+:host #pt-times { background: #f7f2ec; border-radius: 14px; padding: 12px; }
 :host [data-timing] { display:grid; grid-template-columns: repeat(2,1fr); gap: 6px; margin: 8px 0; }
 :host [data-timing] div { background: #fffdfa; color: #81666d; padding: 6px 9px; border-radius: 9px; font-size:12px; }
 :host [data-timing] b { display:block; color:var(--ink); font-size:14px; }

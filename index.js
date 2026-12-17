@@ -1,10 +1,10 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.2.0-beta.3';
-import { reviewPreset, renderReview, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.3';
-import { displayName, mountFloating } from './floating.js?v=2.2.0-beta.3';
+import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.2.0-beta.4';
+import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.4';
+import { displayName, mountFloating } from './floating.js?v=2.2.0-beta.4';
 
-import { snapshot, historyPanel } from './history.js?v=2.2.0-beta.3';
-import { stallGuard, trackOutput } from './resume.js?v=2.2.0-beta.3';
+import { snapshot, historyPanel } from './history.js?v=2.2.0-beta.4';
+import { stallGuard, trackOutput } from './resume.js?v=2.2.0-beta.4';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLessBeta22';
@@ -40,7 +40,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.2.0-beta.3', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.2.0-beta.4', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -125,12 +125,9 @@ panel.innerHTML = `
    </div>
    <small data-status></small>
   </section>
-  <button type="button" class="line diagnostics" aria-controls="pt-check" aria-expanded="false" data-check>预设检查与耗时<span data-review>查看 ›</span></button>
-  <section id="pt-check" hidden>
-   <h3>预设检查</h3>
-   <div data-scan></div>
-   <small>位置按本次请求编号。提示仅供排查，原文不会写入生成记录。</small>
-   <h3>本次耗时</h3><small data-sent></small><div data-timing></div>
+  <button type="button" class="line" aria-controls="pt-times" aria-expanded="false" data-times-toggle>本次耗时<span>展开</span></button>
+  <section id="pt-times" hidden>
+   <small data-sent></small><div data-timing></div>
    <small>从发出请求开始计时。首个数据块可能是心跳，酒馆显示以关联的正文区域首次更新估计。无法测量时显示 —。</small>
   </section>
   <label class="switch resume">正文停顿 10 秒自动续写<input type="checkbox" role="switch" data-k="resume"></label>
@@ -171,7 +168,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.2.0-beta.3</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.2.0-beta.4</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -199,10 +196,12 @@ panel.innerHTML = `
 </section>`;
 const ui = mountFloating(host, panel);
 const timings = mountTimings(panel);
-$p('[data-check]').onclick = () => {
-    const box = $p('#pt-check');
+const timingToggle = $p('[data-times-toggle]');
+timingToggle.onclick = () => {
+    const box = $p('#pt-times');
     box.hidden = !box.hidden;
-    $p('[data-check]').setAttribute('aria-expanded',String(!box.hidden));
+    timingToggle.setAttribute('aria-expanded',String(!box.hidden));
+    timingToggle.querySelector('span').textContent = box.hidden ? '展开' : '收起';
     if (!box.hidden) box.scrollIntoView({block:'nearest'});
 };
 const guard = stallGuard(() => SillyTavern.getContext(), () => s.resume && s.monitor && s.mode !== 'off');
@@ -279,10 +278,6 @@ function hasForeground() {
     const proc = SillyTavern.getContext().streamingProcessor;
     return proc?.abortController?.signal === foregroundSignal && !proc.isStopped && !proc.isFinished;
 }
-function clearReview() {
-    $p('[data-scan]').textContent = '等待下一次生成';
-    $p('[data-review]').textContent = '查看 ›';
-}
 function reset() {
     active = false;
     foregroundSignal = undefined;
@@ -295,7 +290,6 @@ function reset() {
     drawCache();
     timings(null);
     $p('[data-sent]').textContent = '';
-    clearReview();
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
     for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
     for (const k of ['result','extra','status','preset','estimate']) $p('[data-'+k+']').textContent = '';
@@ -415,10 +409,9 @@ for (const btn of panel.querySelectorAll('[data-n]')) btn.addEventListener('clic
 });
 sync();
 reset();
-if (ctx.eventTypes.CHATCOMPLETION_SOURCE_CHANGED) ctx.eventSource.on(ctx.eventTypes.CHATCOMPLETION_SOURCE_CHANGED, () => {clearReview(); sync();});
+if (ctx.eventTypes.CHATCOMPLETION_SOURCE_CHANGED) ctx.eventSource.on(ctx.eventTypes.CHATCOMPLETION_SOURCE_CHANGED, sync);
 for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']) {
     if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => {
-        clearReview();
         options = [];
         recognized = '';
         tagStatus = '待识别';
@@ -428,10 +421,7 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
 }
 
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
-    if (s.mode === 'off' || !matches(data, s)) {
-        if (!hasForeground() && data?.type !== 'quiet') clearReview();
-        return;
-    }
+    if (s.mode === 'off' || !matches(data, s)) return;
     // This event has no AbortSignal. Always prepare the request, but don't
     // clear the active chat's UI for another extension's concurrent request.
     if (hasForeground()) {
@@ -445,10 +435,7 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     tagStatus = options.length > 1 ? options.length + ' 个候选' : options.length ? '待确认 ' + options[0] : '待识别';
     showTag();
     if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
-    const review = reviewPreset(data.messages,s);
-    const note = prepare(data, s, yaml, review.effective);
-    renderReview($p('[data-scan]'),review);
-    $p('[data-review]').textContent = review.findings.length ? review.findings.length + ' 类提示 ›' : '查看 ›';
+    const note = prepare(data, s, yaml);
     $p('[data-status]').textContent = data.model + ' · ' + note;
 });
 

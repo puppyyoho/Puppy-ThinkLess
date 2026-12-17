@@ -46,22 +46,14 @@ const recognizable = /^(?:story[-_]?(?:record|analysis)|(?:plot|scene|character|
 const reserved = /^(?:story|main|body|text|content|response|reply|answer|final|output|narrative|message|正文|文本|回复|故事|剧情|对话|内容|世界书|人物设定|状态栏|html|head|title|script|style|div|section|span|details|summary|p|hr|br|b|i|em|strong|ul|ol|li|h[1-6]|table|tr|td|code|pre|system|user|assistant|example|context|history|worldinfo|character|rules|instructions?|format|template|status|memory)$/i;
 const description = /创作记录|创作分析|剧情分析|剧情推演|故事记录|情节分析|角色分析|创作思路|剧情构思|思维链|可见分析|写作思路|story record|plot analysis/i;
 
-export function* presetParts(messages) {
-    if (!Array.isArray(messages)) return;
-    for (const [i,m] of messages.entries()) {
+function* presetTexts(messages) {
+    for (const m of Array.isArray(messages) ? messages : []) {
         if (!['system','developer'].includes(m?.role)) continue;
-        const source = {role:m.role, message:i+1};
-        if (typeof m.content === 'string') yield {...source,text:m.content};
+        if (typeof m.content === 'string') yield m.content;
         else if (Array.isArray(m.content)) {
-            for (const [j,p] of m.content.entries()) {
-                if (typeof p?.text === 'string') yield {...source,part:j+1,text:p.text};
-            }
+            for (const p of m.content) if (typeof p?.text === 'string') yield p.text;
         }
     }
-}
-
-function* presetTexts(messages) {
-    for (const part of presetParts(messages)) yield part.text;
 }
 
 export function tagCandidates(messages) {
@@ -115,11 +107,10 @@ const wordRule = new RegExp('(?<![0-9.])(?:(至少|不少于|不低于|最少|�
     ')\\s*(?:字?\\s*[-~–—至到]\\s*(' + amount + '))?\\s*(?:个)?(?:汉)?字(以上|起)?','g');
 
 // Limit each match to the nearby section. Stop at unrelated tags/headings.
-function presetBounds(text, names, locate) {
+function presetBounds(text, names) {
     const anchors = new RegExp(description.source + '|<([\\p{L}][\\p{L}\\p{N}_.:-]{0,47})(?:\\s+[^<>\\n]{0,160})?>','giu');
-    let minimum = 0, maximum = Infinity, minAt, maxAt;
-    const raw = text.replace(/\r\n?/g,'\n');
-    const clean = raw.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/g,'$1').replaceAll('>=','≥');
+    let minimum = 0, maximum = Infinity;
+    const clean = text.normalize('NFKC').replace(/\r\n?/g,'\n').replace(/(\d),(?=\d{3}(?!\d))/g,'$1').replaceAll('>=','≥');
     for (const match of clean.matchAll(anchors)) {
         if (match[1] && !names.has(match[1].toLowerCase())) continue;
         const start = match.index + match[0].length;
@@ -130,16 +121,11 @@ function presetBounds(text, names, locate) {
             const lower = wordCount(rule[2]);
             const upper = rule[3] ? wordCount(rule[3]) : Infinity;
             if (!lower || lower > upper) continue;
-            if (locate && (lower > minimum || upper < maximum)) {
-                const hit = {text:raw.length === clean.length ? raw : clean, index:start + rule.index, length:rule[0].length};
-                if (lower > minimum) minAt = hit;
-                if (upper < maximum) maxAt = hit;
-            }
             minimum = Math.max(minimum, lower);
             maximum = Math.min(maximum, upper);
         }
     }
-    return {minimum,maximum,minAt,maxAt};
+    return {minimum,maximum};
 }
 
 // Only use one explicit, closed output template. A heading elsewhere in a
@@ -173,23 +159,15 @@ function templateSections(messages, name) {
     return 0;
 }
 
-export function withPresetMinimum(s, messages, sources) {
+export function withPresetMinimum(s, messages) {
     if (!s.preserve || !s.words || !Array.isArray(messages)) return s;
     const tags = s.tagMode === 'auto' ? tagCandidates(messages) : [s.tagName || defaults.tagName];
     const names = new Set(tags.map(t => t.toLowerCase()));
     let min = 0, max = Infinity;
-    for (const part of presetParts(messages)) {
-        const {minimum,maximum,minAt,maxAt} = presetBounds(part.text,names,!!sources);
-        if (sources && minimum > min) sources.min = {...part,...minAt};
-        if (sources && maximum < max) sources.max = {...part,...maxAt};
+    for (const body of presetTexts(messages)) {
+        const {minimum,maximum} = presetBounds(body,names);
         min = Math.max(min,minimum);
         max = Math.min(max,maximum);
-    }
-    if (sources) {
-        sources.contradiction = min > max;
-        sources.belowGoal = s.words > max;
-        sources.lower = min;
-        sources.upper = max;
     }
     // Keep the user's floor when the preset's own ranges contradict each other.
     if (s.protection === 'full') {

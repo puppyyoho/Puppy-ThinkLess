@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {normalize, prepare, routeOf, withPresetMinimum, collect, readUsage, modelFamily, matches} from '../core.js';
 import {snapshot} from '../history.js';
-import {groups, presetCheck, scan, reviewPreset, fullReport} from '../insights.js';
+import {groups, presetCheck, fullReport} from '../insights.js';
 
 const yaml = { parse: JSON.parse, stringify: JSON.stringify };
 for (const saved of [{}, {monitor:null}, {monitor:undefined}, {monitor:true}]) {
@@ -86,39 +86,6 @@ for(const transport of ['standard','google']) {
 }
 const broken={...make(),custom_include_body:'['}, copy=structuredClone(broken);
 prepare(broken,direct,yaml);assert.deepEqual(broken,copy);
-const report=scan(messages);
-assert.match(report,/多轮自检/);
-assert.match(report,/重复规划/);
-assert.doesNotMatch(scan([{role:'user',content:prompt}]),/自检/);
-
-const reviewInput = [
-    {role:'system',content:'写作要求\r\n创作记录 <story-record> ５００～８００ 字。正文至少 5000 字。'},
-    {role:'user',content:'反复检查私密对话'},
-    {role:'assistant',content:'反复检查历史消息'},
-    {role:'developer',content:[{text:'无需反复检查。'}, {text:'注意\n剧情分析尽量简短。反复检查称谓。'}]},
-];
-const originalReview=structuredClone(reviewInput);
-for (const protection of ['check','normal','strong','full']) {
-    const settings=normalize({protection,words:2000});
-    const {findings,effective}=reviewPreset(reviewInput,settings);
-    assert.deepEqual(effective,withPresetMinimum(settings,reviewInput));
-    assert.deepEqual(findings.map(g=>g.name),['篇幅冲突','栏目精简','多轮自检']);
-    assert.equal(findings[0].samples[0].hit,'５００～８００ 字');
-    assert.match(findings[0].impact,/800.*2000/);
-    assert.match(findings[0].samples[0].where,/系统.*消息 1.*第 2 行/);
-    assert.match(findings[1].samples[0].where,/开发者.*消息 4.*片段 2.*第 2 行/);
-    assert.equal(findings[2].count,1);
-    assert.doesNotMatch(JSON.stringify(findings),/私密对话|历史消息/);
-    assert.ok(findings.every(g=>g.impact && g.tip));
-}
-assert.deepEqual(reviewInput,originalReview);
-const reviewText = content=>reviewPreset([{role:'system',content}],normalize()).findings;
-assert.equal(reviewText('不要反复检查。剧情分析不要精简。').length,0);
-assert.equal(reviewText('剧情分析至少三千字。\n剧情分析 500～800 字。')[0].samples.length,2);
-assert.equal(reviewText('逐条核对。'.repeat(30))[0].samples.length,5);
-assert.doesNotMatch(JSON.stringify(reviewText('API_KEY=testing_only 反复检查。')),/testing_only/);
-console.log('PASS: diagnostic locations, limits, exclusions, masking and unchanged settings');
-
 function sample(text, finish='stop', tagName='story-record') {
     const r={stream:true,mode:'direct',route:'standard',family:'Carbon',protect:true,words:4,tagName};
     for(const c of text)collect({choices:[{delta:{content:c}}]},r,0.7);
