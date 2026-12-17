@@ -1,9 +1,9 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats } from './core.js?v=1.5.0';
-import { mountFloating } from './floating.js?v=1.5.0';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats } from './core.js?v=1.5.1';
+import { mountFloating } from './floating.js?v=1.5.1';
 
-import { snapshot, historyPanel } from './history.js?v=1.5.0';
-import { stallGuard } from './resume.js?v=1.5.0';
+import { snapshot, historyPanel } from './history.js?v=1.5.1';
+import { stallGuard, trackOutput } from './resume.js?v=1.5.1';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -21,10 +21,10 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=1.5.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=1.5.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
- <div><b data-live-label></b><span data-live-time></span></div>
- <span data-live-detail></span>
+ <b data-live-label></b><span data-live-time></span>
+ <span data-live-key></span><span data-live-detail></span>
 </div>
 <button class="ball puppy-art" type="button" aria-label="Puppy ThinkLess，点开面板，拖动可移动" title="Puppy ThinkLess · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
  <img alt="" src="${puppy}" draggable="false"><i></i>
@@ -90,7 +90,7 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v1.5.0</small>
+   <small>OpenAI 兼容 / Vertex AI · v1.5.1</small>
   </details>
  </main>
  <section data-archive hidden>
@@ -171,7 +171,8 @@ const seconds = value => value == null ? '—' : value.toFixed(1) + ' 秒';
 function draw(r, now, done) {
     const warn = r.failure || r.error || r.unconfirmed || ['length','content_filter'].includes(r.finish);
     ui.state(warn ? 'warn' : !done ? 'busy' : r.target != null && r.thoughts > r.target ? 'over' : 'done');
-    ui.live(liveStats(r, now, done), done);
+    const live = liveStats(r, now, done);
+    ui.live(live, done);
     $p('[data-phase]').textContent = phase(r, done);
     const estimate = fragmentEstimate(r);
     $p('[data-stats]').textContent = estimate != null ? '≈ ' + estimate : r.thoughts ?? (done ? '—' : '…');
@@ -194,8 +195,8 @@ function draw(r, now, done) {
         $p('[data-preset]').textContent = '预设记录 ' + r.chars + ' / ' + r.words + ' 字 · ' + result;
     } else if (done && r.words) $p('[data-preset]').textContent = '未识别到预设记录标签';
     if (r.total != null) info.push('输出总计 ' + r.total + ' tokens');
-    if (!done && r.stream && !r.finish && now - (r.last ?? 0) >= 5) {
-        info.push('已 ' + Math.floor(now - (r.last ?? 0)) + ' 秒未收到新内容');
+    if (live.label === '已停顿') {
+        info.push('已 ' + Math.floor(now - r.last) + ' 秒无新进度');
     }
     if (done && r.stream && r.first != null) info.push('首字后 ' + seconds(now - r.first));
     $p('[data-extra]').textContent = info.join(' · ');
@@ -204,7 +205,7 @@ function draw(r, now, done) {
 // Observe only matching same-origin requests. Return ST's original promise unchanged.
 const previous = window.fetch;
 window.fetch = function(input, init) {
-    let r, check;
+    let r, check, progress;
     try {
         if (s.monitor && s.mode !== 'off' && typeof init?.body === 'string' && init.method === 'POST') {
             const url = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -219,6 +220,7 @@ window.fetch = function(input, init) {
                         outputUnits: 0,
                         words: sent && s.preserve ? s.words : 0, target: sent ? s.budget : null };
                     check = guard.arm(r, d, init.signal);
+                    if (r.stream) progress = trackOutput(() => SillyTavern.getContext(), init.signal);
                 }
             }
         }
@@ -232,8 +234,10 @@ window.fetch = function(input, init) {
     draw(r, 0, false);
     timer = setInterval(() => {
         if (id === generation) {
-            check?.(elapsed());
-            draw(r, elapsed(), false);
+            const now = elapsed();
+            progress?.(r, now);
+            check?.(now);
+            draw(r, now, false);
         }
     }, 250);
     request.then(async response => {

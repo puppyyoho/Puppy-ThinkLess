@@ -34,17 +34,20 @@
 :host .ball { cursor: grab; touch-action: none; }
 :host .live-pill {
     position: fixed; pointer-events: none; user-select: none; height: 40px; padding: 2px 10px;
-    display: flex; flex-direction: column; justify-content: center; border-radius: 22px;
+    display: grid; grid-template-columns: 1fr auto; grid-template-rows: 17px 15px;
+    align-content: center; align-items: baseline; border-radius: 22px;
+    font-size: 11px; line-height: 15px; text-align: left;
     background: #fffaf6f7; border: 1px solid #eebac7; color: #714654;
     box-shadow: 0 3px 10px #5827391f; font-variant-numeric: tabular-nums;
     white-space: nowrap; opacity: 0; visibility: hidden; transform: scaleX(.1);
 }
-:host .live-pill[data-side=left] { padding-right: calc(var(--overlap) + 6px); padding-left: 13px; transform-origin: right; }
-:host .live-pill[data-side=right] { padding-left: calc(var(--overlap) + 6px); padding-right: 13px; transform-origin: left; }
+:host .live-pill[data-side=left] { border-radius: 22px 0 0 22px; padding-right: calc(var(--overlap) + 6px); padding-left: 13px; transform-origin: right; }
+:host .live-pill[data-side=right] { border-radius: 0 22px 22px 0; padding-left: calc(var(--overlap) + 6px); padding-right: 13px; transform-origin: left; }
 :host .live-pill.open { opacity: 1; visibility: visible; transform: none; }
-:host .live-pill div { display: flex; align-items: baseline; justify-content: space-between; font-size: 12px; line-height: 17px; font-weight: 650; }
+:host [data-live-label], :host [data-live-time] { font-size: 12px; line-height: 17px; font-weight: 650; }
+:host [data-live-time], :host [data-live-detail] { justify-self: end; }
 :host [data-live-time] { color: var(--rose); }
-:host [data-live-detail] { font-size: 11px; line-height: 15px; color: #765e65; text-align: center; }
+:host [data-live-key], :host [data-live-detail] { color: #765e65; }
 :host([data-live="paused"]) .live-pill { background: #fff1eef7; color: #b13f39; border-color: #edaaa0; }
 :host([data-live="complete"]) .live-pill b { color: #267e6e; }
 :host .puppy-art {

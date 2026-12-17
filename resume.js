@@ -1,3 +1,22 @@
+// The response clone may run ahead of ST. Count changes in this request's
+// processor and chat message as progress even with automatic continuation off.
+export function trackOutput(context, signal) {
+    const proc = context().streamingProcessor;
+    if (!signal || proc?.abortController?.signal !== signal) return;
+    let length = proc.result?.length ?? 0;
+    let rendered = 0;
+    return (r, now) => {
+        if (r.first == null || signal.aborted || proc.isStopped || proc.isFinished) return;
+        const current = context();
+        if (current.streamingProcessor !== proc) return;
+        const next = proc.result?.length ?? 0;
+        const visible = current.chat?.[proc.messageId]?.mes?.length ?? 0;
+        if (next !== length || visible !== rendered) r.last = now;
+        length = next;
+        rendered = visible;
+    };
+}
+
 // Use SillyTavern's own Stop and Continue controls. No prompt is replayed.
 export function stallGuard(context, enabled, doc = document) {
     const { eventSource, eventTypes } = context();

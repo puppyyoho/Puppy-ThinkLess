@@ -289,7 +289,8 @@ function shortTime(seconds, precise = false) {
 function shortTokens(exact, estimate) {
     const n = exact ?? estimate;
     if (n == null) return '—';
-    const value = n >= 1000000 ? +(n / 1000000).toFixed(1) + 'm'
+    const value = n >= 999500 ? +(n / 1000000).toFixed(1) + 'm'
+        : n >= 100000 ? Math.round(n / 1000) + 'k'
         : n >= 1000 ? +(n / 1000).toFixed(1) + 'k' : String(n);
     return (exact == null ? '≈' : '') + value + ' T';
 }
@@ -298,13 +299,14 @@ export function liveStats(r, now, done) {
     const writing = r.first != null;
     const thinking = !writing && r.reasoningAt != null;
     const gap = now - (r.last ?? now);
-    const first = '首字 ' + shortTime(r.first);
+    const first = shortTime(r.first);
     const output = shortTokens(done ? r.total ?? r.candidates : undefined,
         r.outputUnits > 0 ? Math.ceil(r.outputUnits / 4) : undefined);
-    const reason = '推理 ' + shortTokens(r.thoughts, fragmentEstimate(r));
+    const reason = shortTokens(r.thoughts, fragmentEstimate(r));
     let label = writing ? '输出中' : thinking ? '思考中' : '等待中';
     let tone = writing ? 'writing' : thinking ? 'thinking' : 'waiting';
-    let detail = thinking ? reason : writing ? first + ' · ' + output : first;
+    let key = thinking ? '推理' : writing ? '首字 ' + first : '首字';
+    let detail = thinking ? reason : writing ? output : '—';
     if (r.resumeState) {
         label = r.resumeState.includes('准备') ? '待续写' : r.resumeState.includes('尝试') ? '尝试续写' : '未续写';
         tone = 'paused';
@@ -314,14 +316,18 @@ export function liveStats(r, now, done) {
             : r.unconfirmed ? '流中断' : null;
         label = issue ?? (done ? '已完成' : '收尾中');
         tone = issue ? 'paused' : done ? 'complete' : 'writing';
-        if (!writing && output !== '—') detail = '输出 ' + output;
-    } else if (r.stream && gap >= 5 && !r.tools) {
+        if (!writing && output !== '—') {
+            key = '输出';
+            detail = output;
+        }
+    } else if (r.stream && writing && gap >= 10 && !r.tools) {
         label = '已停顿';
         tone = 'paused';
-        detail = thinking ? reason : '输出 ' + output;
+        key = '输出';
+        detail = output;
         now = gap;
     }
-    return {label, time: shortTime(now, true), detail, tone};
+    return {label, time: shortTime(now, true), key, detail, tone};
 }
 
 export function compare(r, done) {

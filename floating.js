@@ -10,6 +10,7 @@ export function mountFloating(host, root) {
     const liveToggle = find('[data-live-toggle]');
     const liveLabel = find('[data-live-label]');
     const liveTime = find('[data-live-time]');
+    const liveKey = find('[data-live-key]');
     const liveDetail = find('[data-live-detail]');
     const key = 'puppyThinkLess.launcher.v1';
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
@@ -225,6 +226,7 @@ export function mountFloating(host, root) {
             if (next) {
                 if (previous?.label !== next.label) liveLabel.textContent = next.label;
                 if (previous?.time !== next.time) liveTime.textContent = next.time;
+                if (previous?.key !== next.key) liveKey.textContent = next.key;
                 if (previous?.detail !== next.detail) liveDetail.textContent = next.detail;
             }
             if (previous?.tone !== next?.tone) placePill(placeBall());
