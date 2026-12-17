@@ -1,14 +1,46 @@
 // node tests/release.mjs (Node 22+). JSON is the YAML subset used by these fixtures.
 import assert from 'node:assert/strict';
-import {normalize, prepare, routeOf, withPresetMinimum, collect, readUsage} from '../core.js';
+import {normalize, prepare, routeOf, withPresetMinimum, collect, readUsage, modelFamily, matches} from '../core.js';
 import {snapshot} from '../history.js';
-import {groups, presetCheck, scan} from '../insights.js';
+import {groups, presetCheck, scan, reviewPreset, fullReport} from '../insights.js';
 
 const yaml = { parse: JSON.parse, stringify: JSON.stringify };
+for (const saved of [{}, {monitor:null}, {monitor:undefined}, {monitor:true}]) {
+    const settings = normalize(saved);
+    assert.equal(settings.monitor, true);
+    assert.equal(settings.usage, false);
+    assert.equal(settings.resume, false);
+}
+assert.equal(normalize({monitor:false}).monitor, false);
 const prompt = '保留创作记录 <story-record> 至少 2400 字。正文至少 5000 字。反复检查。重新规划。禁止删段。';
 const messages = [{role:'system',content:prompt},{role:'user',content:'这是测试数据，不应出现在统计里'}];
 const make = () => ({model:'pg-gemini-4-carbon',chat_completion_source:'custom',stream:true,messages:structuredClone(messages),
     max_tokens:8000,reasoning_effort:'high', custom_include_body:'{"x":3,"extra_body":{"google":{"foo":true}}}'});
+for (const [model, family] of [
+    ['neon','Neon'], ['4Neon','Neon'], ['relay/NEONpreview','Neon'],
+    ['[中转]Gemini4Neon-最新','Neon'], ['pg-gemini-4-neon','Neon'],
+    ['carbon','Carbon'], ['4Carbon','Carbon'], ['relay/CARBONpreview','Carbon'],
+    ['[中转]Gemini4Carbon-最新','Carbon'], ['pg-gemini-4-carbon','Carbon'],
+    ['neon-proxy/CarbonPro','Carbon'], ['carbon-proxy/NeonPro','Neon'],
+    ['gemini-4-carbon/neon','Carbon'], ['gemini-4-neon/carbon','Neon'],
+]) {
+    assert.equal(modelFamily(model),family);
+    assert.ok(matches({...make(),model}, normalize()));
+    assert.ok(!matches({...make(),model,chat_completion_source:'openai'}, normalize()));
+    const d = {...make(),model};
+    prepare(d,normalize(),yaml);
+    assert.equal(d.model,model);
+    assert.equal(JSON.parse(d.custom_include_body).reasoning_effort,'low');
+}
+for (const model of ['pg4n','pg4c','other-model']) {
+    const d = {...make(),model};
+    assert.ok(!matches(d, normalize()));
+    prepare(d,normalize(),yaml);
+    assert.deepEqual(d,{...make(),model});
+}
+assert.equal(modelFamily('neon-proxy/gemini-4-carbon'),'Carbon');
+assert.equal(modelFamily('4carbon'),'Carbon');
+assert.ok(matches({...make(),model:'custom-name'},normalize({alias:'Custom-Name'})));
 for (const mode of ['off','low','soft','direct','prompt','preset']) for (const transport of ['standard','google']) {
     for (const vertex of [false,true]) for (const model of ['gemini-4-neon','gemini-4-carbon']) {
         const s=normalize({mode,transport,usage:true});
@@ -59,6 +91,34 @@ assert.match(report,/多轮自检/);
 assert.match(report,/重复规划/);
 assert.doesNotMatch(scan([{role:'user',content:prompt}]),/自检/);
 
+const reviewInput = [
+    {role:'system',content:'写作要求\r\n创作记录 <story-record> ５００～８００ 字。正文至少 5000 字。'},
+    {role:'user',content:'反复检查私密对话'},
+    {role:'assistant',content:'反复检查历史消息'},
+    {role:'developer',content:[{text:'无需反复检查。'}, {text:'注意\n剧情分析尽量简短。反复检查称谓。'}]},
+];
+const originalReview=structuredClone(reviewInput);
+for (const protection of ['check','normal','strong','full']) {
+    const settings=normalize({protection,words:2000});
+    const {findings,effective}=reviewPreset(reviewInput,settings);
+    assert.deepEqual(effective,withPresetMinimum(settings,reviewInput));
+    assert.deepEqual(findings.map(g=>g.name),['篇幅冲突','栏目精简','多轮自检']);
+    assert.equal(findings[0].samples[0].hit,'５００～８００ 字');
+    assert.match(findings[0].impact,/800.*2000/);
+    assert.match(findings[0].samples[0].where,/系统.*消息 1.*第 2 行/);
+    assert.match(findings[1].samples[0].where,/开发者.*消息 4.*片段 2.*第 2 行/);
+    assert.equal(findings[2].count,1);
+    assert.doesNotMatch(JSON.stringify(findings),/私密对话|历史消息/);
+    assert.ok(findings.every(g=>g.impact && g.tip));
+}
+assert.deepEqual(reviewInput,originalReview);
+const reviewText = content=>reviewPreset([{role:'system',content}],normalize()).findings;
+assert.equal(reviewText('不要反复检查。剧情分析不要精简。').length,0);
+assert.equal(reviewText('剧情分析至少三千字。\n剧情分析 500～800 字。')[0].samples.length,2);
+assert.equal(reviewText('逐条核对。'.repeat(30))[0].samples.length,5);
+assert.doesNotMatch(JSON.stringify(reviewText('API_KEY=testing_only 反复检查。')),/testing_only/);
+console.log('PASS: diagnostic locations, limits, exclusions, masking and unchanged settings');
+
 function sample(text, finish='stop', tagName='story-record') {
     const r={stream:true,mode:'direct',route:'standard',family:'Carbon',protect:true,words:4,tagName};
     for(const c of text)collect({choices:[{delta:{content:c}}]},r,0.7);
@@ -94,7 +154,7 @@ await readUsage(Response.json({usageMetadata:{thoughtsTokenCount:0}}),nonstream,
 assert.equal(nonstream.packetAt,2);assert.equal(nonstream.first,undefined);assert.equal(nonstream.thoughts,0);
 console.log('PASS: 48 mode/transport/model combinations, conflicts, preservation, timing, grouping and privacy');
 
-import {tagCandidates, instruction} from '../core.js';
+import {tagCandidates, instruction, inspectHints} from '../core.js';
 const preset = content => [{role:'system', content}];
 assert.equal(normalize({}).tagMode,'auto');
 assert.equal(normalize({tagName:'notes'}).tagMode,'manual');
@@ -181,6 +241,118 @@ assert.match(presetCheck(partial,true),/缺少闭合/);
 assert.ok(feed('<memo>一<memo>二</memo></memo>',['memo']).malformed);
 assert.equal(groups(['normal','strong'].map(protection=>snapshot({...passed,protection},1))).length,2);
 console.log('PASS: preset length rules, independent protection, repeated sections and history grouping');
+
+const full = normalize({protection:'full', words:2000});
+assert.equal(normalize().protection,'normal');
+assert.equal(normalize({protection:'unknown'}).protection,'normal');
+assert.equal(full.protection,'full');
+for (const [rule, goal, conflict] of [
+    ['剧情分析。正文至少 5000 字',2000,false],
+    ['剧情分析 500～800 字',2000,true],
+    ['剧情分析至少三千字',3000,false],
+    ['剧情分析 500～800 字。剧情分析至少 3000 字',2000,true],
+    ['剧情分析 1800～2500 字',2000,false],
+]) {
+    const effective=withPresetMinimum(full,preset(rule));
+    assert.equal(effective.words,goal);
+    assert.equal(effective.lengthConflict,conflict);
+    const req={...make(),messages:preset(rule)};
+    prepare(req,full,yaml,effective);
+    const hint=instruction(effective);
+    assert.ok(hint.includes('至少 '+goal+' 字'));
+    assert.ok(req.messages[0].content.endsWith(hint));
+    assert.equal(instruction(withPresetMinimum(full,req.messages)),hint);
+}
+assert.equal(full.words,2000);
+assert.equal(instruction({...full,preserve:false}),'');
+assert.equal(instruction({...full,mode:'off'}),'');
+assert.doesNotMatch(instruction({...full,words:0}),/至少|2000/);
+assert.match(instruction({...full,tagMode:'manual',tagName:'memo'}),/「memo」/);
+for (const mode of ['off','low','soft','direct','prompt','preset']) {
+    for (const transport of ['standard','google']) for (const chat_completion_source of ['custom','vertexai']) {
+        const run=protection=>{
+            const req={...make(),chat_completion_source};
+            prepare(req,normalize({mode,transport,protection,usage:true}),yaml);
+            const {messages:sent,...params}=req;
+            if(mode==='off') assert.deepEqual(sent,messages);
+            return params;
+        };
+        assert.deepEqual(run('full'),run('normal'));
+    }
+}
+function savedReport(r) {
+    const row=snapshot({...r,protection:'full'},1);
+    return fullReport(row,row.status);
+}
+const almost=savedReport({...passed,chars:1832,words:2000});
+assert.equal(almost.percent,91.6);
+assert.match(almost.detail,/标签已闭合.*还差 168 字/);
+assert.equal(savedReport({...passed,chars:19999,words:20000}).percent,99.9);
+assert.equal(savedReport({...passed,words:0}).percent,null);
+assert.equal(savedReport(passed).passed,true);
+assert.equal(savedReport(repeated).percent,100);
+assert.match(savedReport(repeated).amount,/2 段合计/);
+assert.equal(savedReport(open).passed,false);
+assert.equal(savedReport(cut).passed,false);
+assert.match(savedReport(cut).detail,/截断/);
+assert.equal(savedReport(multi),null);
+assert.equal(savedReport(missing),null);
+assert.equal(savedReport({...passed,malformed:true}),null);
+assert.equal(fullReport({...passed,protection:'strong'},'已完成'),null);
+assert.equal(groups(['normal','strong','full'].map(protection=>snapshot({...passed,protection},1))).length,3);
+console.log('PASS: full length protection, request parity, progress and incomplete responses');
+
+const template = '输出创作记录 <memo>\n## Phase【场景】\nStep 1\nStep 2\nPhase【人物】\nStep 3\nPhase【变化】\n</memo>';
+const perSection = normalize({mode:'soft',budget:128,words:1500,protection:'full'});
+const plan = (text, settings=perSection)=>withPresetMinimum(settings,preset(text));
+assert.equal(plan(template).sections,3);
+assert.match(instruction(plan(template)),/平均每段约 500 字/);
+assert.equal(plan('剧情分析 <memo>\n【一】\n【二】\n</memo>').sections,2);
+assert.equal(plan('创作记录 <memo>\nStep 1\nStep 2\n</memo>').sections,2);
+for (const text of [template+template,template.replace('</memo>',''),template.replace('人物','人物（可选）'),template.replace('场景','场景五百字'),
+    template+' 剧情分析 <other>',template+' 创作记录至少 3000 字', '创作记录 <memo></memo>\nPhase 1\nPhase 2']) {
+    assert.doesNotMatch(instruction(plan(text)),/平均每段/);
+}
+assert.doesNotMatch(instruction(plan(template,{...perSection,words:0})),/平均每段|至少/);
+assert.doesNotMatch(instruction(withPresetMinimum(perSection,[{role:'user',content:template}])),/平均每段|memo/);
+for (const role of ['system','developer']) for (const rich of [true,false]) {
+    const last='正文风格简洁。';
+    const original=[
+        {role:'system',content:'原始预设'},
+        {role:'system',content:template},
+        {role:'user',content:'前一轮'},
+        {role:'assistant',content:'历史记录'},
+        {role,content:rich?[{type:'text',text:last},{type:'image_url',image_url:{url:'stub'}}]:last},
+        {role:'user',content:'本轮请求'},
+        {role:'assistant',content:'预填'},
+        {role:'system',name:'example_assistant',content:'示例'},
+    ];
+    const copy=structuredClone(original);
+    for(const protection of ['check','normal','strong','full']) {
+        const s={...perSection,protection};
+        const req={...make(),messages:original};
+        prepare(req,s,yaml);
+        assert.deepEqual(original,copy);
+        assert.equal(req.messages.length,original.length);
+        assert.match(req.messages[0].content,/128 tokens/);
+        for (const i of [1,2,3,5,6,7]) assert.deepEqual(req.messages[i],original[i]);
+        const effective=withPresetMinimum(s,req.messages);
+        assert.ok(inspectHints(req.messages,effective).sent);
+        if (protection==='full') {
+            assert.doesNotMatch(req.messages[0].content,/1500/);
+            const tail=req.messages[4].content;
+            assert.match(rich?tail[0].text:tail,/正文风格简洁。[\s\S]*「memo」[\s\S]*至少 1500 字[\s\S]*平均每段约 500 字/);
+            if (rich) assert.deepEqual(tail[1],original[4].content[1]);
+            const withoutTail=req.messages.filter((_,i)=>i!==4);
+            assert.equal(inspectHints(withoutTail,effective).sent,false);
+            assert.equal(inspectHints(withoutTail,effective).controlSent,true);
+        } else assert.deepEqual(req.messages[4],original[4]);
+        const once=structuredClone(req);
+        prepare(req,s,yaml);
+        assert.deepEqual(req,once);
+    }
+}
+console.log('PASS: visible templates, late reminders, delivery checks and unchanged chat turns');
 
 // A clone must emit deltas before EOF, even with a bad MIME type. Split
 // both the UTF-8 text and CRLF line endings across single-byte chunks.

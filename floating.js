@@ -1,4 +1,6 @@
-import { mountSayings } from './sayings.js?v=2.2.0-beta.2';
+import { mountSayings } from './sayings.js?v=2.2.0-beta.3';
+
+export const displayName = 'Puppy ThinkLess · 嘎嘎烧烤';
 
 // Position and size are local to this browser.
 export function mountFloating(host, root) {
@@ -23,7 +25,7 @@ export function mountFloating(host, root) {
     const menu = document.createElement('div');
     menu.className = 'inline-drawer';
     menu.innerHTML = `<div class="inline-drawer-toggle inline-drawer-header">
-      <b><i class="fa-solid fa-paw"></i> Puppy ThinkLess</b>
+      <b><i class="fa-solid fa-paw"></i> ${displayName}</b>
       <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div>
       <div class="inline-drawer-content">
        <label class="checkbox_label"><input type="checkbox">显示小狗悬浮球</label>
@@ -225,7 +227,7 @@ export function mountFloating(host, root) {
         css.addEventListener('load', () => { host.hidden = false; place(); }, {once:true});
         css.addEventListener('error', () => {
             host.hidden = true;
-            menu.querySelector('label').textContent = 'Puppy ThinkLess 样式加载失败，请更新插件并刷新。';
+            menu.querySelector('label').textContent = `${displayName} 样式加载失败，请更新插件并刷新。`;
         }, {once:true});
     }
     document.body.append(host);

@@ -1,5 +1,5 @@
-import { phase, fragmentEstimate } from './core.js?v=2.2.0-beta.2';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, cacheReport } from './insights.js?v=2.2.0-beta.2';
+import { phase, fragmentEstimate } from './core.js?v=2.2.0-beta.3';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport, cacheReport } from './insights.js?v=2.2.0-beta.3';
 
 const key = 'puppyThinkLess.beta.stats.v22';
 const limit = 50;
@@ -91,7 +91,9 @@ export function historyPanel(root, onDelete, showCache = () => false) {
             if (row.first == null && row.localAt != null) parts.push('酒馆出字约 ' + sec(row.localAt));
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
             if (row.candidates != null) parts.push('候选输出 ' + row.candidates + ' tokens');
-            if (row.protect ?? (row.words > 0)) parts.push('预设 ' + (row.sections > 1 ? row.sections + ' 段合计 ' : '') + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
+            const report = fullReport(row, row.status);
+            if (report) parts.push('思维链 ' + report.amount, ...(report.percent == null ? [] : [report.percent + '%']), report.detail);
+            else if (row.protect ?? (row.words > 0)) parts.push('预设 ' + (row.sections > 1 ? row.sections + ' 段合计 ' : '') + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
                 (row.ambiguous ? '（多标签）' : row.chars == null ? '（未识别）' : row.malformed ? '（嵌套异常）' : !row.closed ? '（未闭合）' : row.chars < row.words ? '（不足）' : '（已闭合）'));
             extra.textContent = parts.join(' · ');
             const delivery = document.createElement('small');

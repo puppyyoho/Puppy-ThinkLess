@@ -9,7 +9,11 @@ export function modelFamily(model) {
     const id = model.trim().toLowerCase();
     const match = id.match(/(?:^|[^a-z0-9])gemini[._ -]*4[._ -]*(neon|carbon)(?:$|[^a-z0-9])/);
     if (match) return match[1] === 'carbon' ? 'Carbon' : 'Neon';
-    if (/^4[._ -]*carbon$/.test(id)) return 'Carbon';
+    // With a relay prefix, the model name usually comes last.
+    const neon = id.lastIndexOf('neon');
+    const carbon = id.lastIndexOf('carbon');
+    if (carbon > neon) return 'Carbon';
+    if (neon >= 0) return 'Neon';
 }
 
 export function matches(data, settings) {
@@ -20,6 +24,7 @@ export function matches(data, settings) {
 
 export function normalize(old = {}) {
     const s = { ...defaults, ...old };
+    s.monitor ??= defaults.monitor;
     if (!old.revision && [32,64].includes(Number(s.budget))) s.budget = 0;
     s.revision = 13;
     s.budget = Math.max(0, Math.min(8192, Math.round(Number(s.budget) || 0)));
@@ -31,7 +36,7 @@ export function normalize(old = {}) {
     }
     if (!['standard','google'].includes(s.transport)) s.transport = 'standard';
     if (!['low','soft','prompt','direct','preset','off'].includes(s.mode)) s.mode = 'low';
-    if (!['check','normal','strong'].includes(s.protection)) s.protection = 'normal';
+    if (!['check','normal','strong','full'].includes(s.protection)) s.protection = 'normal';
     return s;
 }
 
@@ -41,14 +46,22 @@ const recognizable = /^(?:story[-_]?(?:record|analysis)|(?:plot|scene|character|
 const reserved = /^(?:story|main|body|text|content|response|reply|answer|final|output|narrative|message|正文|文本|回复|故事|剧情|对话|内容|世界书|人物设定|状态栏|html|head|title|script|style|div|section|span|details|summary|p|hr|br|b|i|em|strong|ul|ol|li|h[1-6]|table|tr|td|code|pre|system|user|assistant|example|context|history|worldinfo|character|rules|instructions?|format|template|status|memory)$/i;
 const description = /创作记录|创作分析|剧情分析|剧情推演|故事记录|情节分析|角色分析|创作思路|剧情构思|思维链|可见分析|写作思路|story record|plot analysis/i;
 
-function* presetTexts(messages) {
-    for (const m of Array.isArray(messages) ? messages : []) {
+export function* presetParts(messages) {
+    if (!Array.isArray(messages)) return;
+    for (const [i,m] of messages.entries()) {
         if (!['system','developer'].includes(m?.role)) continue;
-        if (typeof m.content === 'string') yield m.content;
+        const source = {role:m.role, message:i+1};
+        if (typeof m.content === 'string') yield {...source,text:m.content};
         else if (Array.isArray(m.content)) {
-            for (const p of m.content) if (typeof p?.text === 'string') yield p.text;
+            for (const [j,p] of m.content.entries()) {
+                if (typeof p?.text === 'string') yield {...source,part:j+1,text:p.text};
+            }
         }
     }
+}
+
+function* presetTexts(messages) {
+    for (const part of presetParts(messages)) yield part.text;
 }
 
 export function tagCandidates(messages) {
@@ -102,10 +115,11 @@ const wordRule = new RegExp('(?<![0-9.])(?:(至少|不少于|不低于|最少|�
     ')\\s*(?:字?\\s*[-~–—至到]\\s*(' + amount + '))?\\s*(?:个)?(?:汉)?字(以上|起)?','g');
 
 // Limit each match to the nearby section. Stop at unrelated tags/headings.
-function presetBounds(text, names) {
+function presetBounds(text, names, locate) {
     const anchors = new RegExp(description.source + '|<([\\p{L}][\\p{L}\\p{N}_.:-]{0,47})(?:\\s+[^<>\\n]{0,160})?>','giu');
-    let minimum = 0, maximum = Infinity;
-    const clean = text.normalize('NFKC').replace(/\r\n?/g,'\n').replace(/(\d),(?=\d{3}(?!\d))/g,'$1').replaceAll('>=','≥');
+    let minimum = 0, maximum = Infinity, minAt, maxAt;
+    const raw = text.replace(/\r\n?/g,'\n');
+    const clean = raw.normalize('NFKC').replace(/(\d),(?=\d{3}(?!\d))/g,'$1').replaceAll('>=','≥');
     for (const match of clean.matchAll(anchors)) {
         if (match[1] && !names.has(match[1].toLowerCase())) continue;
         const start = match.index + match[0].length;
@@ -116,45 +130,155 @@ function presetBounds(text, names) {
             const lower = wordCount(rule[2]);
             const upper = rule[3] ? wordCount(rule[3]) : Infinity;
             if (!lower || lower > upper) continue;
+            if (locate && (lower > minimum || upper < maximum)) {
+                const hit = {text:raw.length === clean.length ? raw : clean, index:start + rule.index, length:rule[0].length};
+                if (lower > minimum) minAt = hit;
+                if (upper < maximum) maxAt = hit;
+            }
             minimum = Math.max(minimum, lower);
             maximum = Math.min(maximum, upper);
         }
     }
-    return {minimum,maximum};
+    return {minimum,maximum,minAt,maxAt};
 }
 
-export function withPresetMinimum(s, messages) {
+// Only use one explicit, closed output template. A heading elsewhere in a
+// character card, a chat turn or a rival template isn't a section quota.
+function templateSections(messages, name) {
+    if (!name || !/^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u.test(name)) return 0;
+    const tag = name.replaceAll('.', '\\.');
+    const marker = new RegExp('<(/?)' + tag + '(?:\\s+[^<>\\n]{0,160})?>', 'giu');
+    let body;
+    for (const text of presetTexts(messages)) {
+        let start;
+        for (const hit of text.matchAll(marker)) {
+            if (body != null) return 0;
+            if (!hit[1]) {
+                if (start != null) return 0;
+                start = hit.index + hit[0].length;
+            } else {
+                if (start == null) return 0;
+                body = text.slice(start,hit.index);
+            }
+        }
+        if (start != null && body == null) return 0;
+    }
+    if (!body || /[0-9０-９零〇一二三四五六七八九两十百千万]\s*(?:个)?(?:汉)?字|任选|可选|按需|二选一|择一/.test(body)) return 0;
+    const lines = body.split(/\r?\n/).map(line => line.trim().replace(/^[#>*\s-]+/, ''));
+    // Never add nested Steps to their parent Phase count.
+    for (const heading of [/^phase\b/i, /^step\b/i, /^【[^】\n]{1,32}】/]) {
+        const count = lines.filter(line => heading.test(line)).length;
+        if (count >= 2) return count <= 12 ? count : 0;
+    }
+    return 0;
+}
+
+export function withPresetMinimum(s, messages, sources) {
     if (!s.preserve || !s.words || !Array.isArray(messages)) return s;
     const tags = s.tagMode === 'auto' ? tagCandidates(messages) : [s.tagName || defaults.tagName];
     const names = new Set(tags.map(t => t.toLowerCase()));
     let min = 0, max = Infinity;
-    for (const body of presetTexts(messages)) {
-        const {minimum,maximum} = presetBounds(body,names);
+    for (const part of presetParts(messages)) {
+        const {minimum,maximum,minAt,maxAt} = presetBounds(part.text,names,!!sources);
+        if (sources && minimum > min) sources.min = {...part,...minAt};
+        if (sources && maximum < max) sources.max = {...part,...maxAt};
         min = Math.max(min,minimum);
         max = Math.min(max,maximum);
+    }
+    if (sources) {
+        sources.contradiction = min > max;
+        sources.belowGoal = s.words > max;
+        sources.lower = min;
+        sources.upper = max;
+    }
+    // Keep the user's floor when the preset's own ranges contradict each other.
+    if (s.protection === 'full') {
+        const words = min > max ? s.words : Math.max(min, s.words);
+        const visibleTag = tags.length === 1 ? tags[0] : undefined;
+        const sections = !min && max === Infinity ? templateSections(messages, visibleTag) : 0;
+        return {...s, words, lengthConflict: min > max || words > max, visibleTag, sections};
     }
     // With contradictory rules, leave the preset intact and avoid adding a third number.
     const words = min > max ? 0 : Math.min(max, Math.max(min, s.words));
     return words === s.words ? s : {...s,words};
 }
 
-export function instruction(s) {
-    if (s.mode === 'off') return '';
+function instructionParts(s) {
+    if (s.mode === 'off') return [];
     const lines = [];
     if (s.mode === 'direct') lines.push('直接从预设指定的第一个可见栏目开始创作，按原顺序完成所有栏目和正文。');
     if (s.mode === 'soft' || s.mode === 'prompt') {
         lines.push('仅对模型后台、不写入回复的内部推理设置 ' + s.budget + ' tokens 的软目标。此目标不限制任何可见输出，包括预设要求的分析、记录和正文。');
     }
+    const prefix = lines.length;
     if (s.preserve && s.protection !== 'check') {
-        const section = s.tagMode === 'manual' ? '<' + s.tagName + '> 中的可见创作记录' : '可见的创作记录或剧情分析';
-        const goal = s.words > 0 ? '该栏目以至少 ' + s.words + ' 字为目标，预设有更具体的范围或分段要求时遵循预设。' : '';
-        lines.push('若预设要求输出' + section + '，请保留其标签、顺序、分段和篇幅。' + goal
+        const full = s.protection === 'full';
+        const name = s.tagMode === 'manual' ? s.tagName : s.visibleTag;
+        const section = full && name ? '标签名为「' + name + '」的可见创作记录'
+            : s.tagMode === 'manual' ? '<' + s.tagName + '> 中的可见创作记录' : '可见的创作记录或剧情分析';
+        const goal = !s.words ? '' : full
+            ? '该栏目各段合计至少 ' + s.words + ' 字。' + (s.lengthConflict ? '若篇幅要求冲突，优先满足此下限。' : '')
+            : '该栏目以至少 ' + s.words + ' 字为目标，预设有更具体的范围或分段要求时遵循预设。';
+        const structure = full && s.words ? '标签、顺序和分段' : '标签、顺序、分段和篇幅';
+        lines.push('若预设要求输出' + section + '，请保留其' + structure + '。' + goal
             + '正文另计，保持原定长度。不要新增预设未要求的栏目。');
-        if (s.protection === 'strong') {
+        if (full) {
+            const spread = s.sections > 1 && s.words >= 50 * s.sections
+                ? '按既有的 ' + s.sections + ' 个分段安排篇幅，平均每段约 ' + Math.ceil(s.words / s.sections) + ' 字，可按内容轻重调剂。'
+                : '按各段内容分配篇幅，为后半部分留足空间。';
+            lines.push(spread + '每段围绕自己的主题写出本轮具体细节及其影响，例如角色能观察到的变化、动机或情节衔接。结尾各段同样展开，避免只列标题、复述前文或重复凑字。按原格式闭合标签。正文的精简要求只用于正文。');
+            return [lines.slice(0,prefix).join('\n'), lines.slice(prefix).join('\n')];
+        } else if (s.protection === 'strong') {
             lines.push('逐项写全预设指定的可见栏目，在相应分段展开具体情节依据、角色动机和前后衔接。各段分别遵循原定要求，避免合并、用摘要替代或重复凑字。每段标签完整闭合。');
         }
     }
-    return lines.join('\n');
+    return [lines.join('\n')];
+}
+
+export function instruction(s) {
+    return instructionParts(s).filter(Boolean).join('\n');
+}
+
+export function inspectHints(messages, settings) {
+    const [head, tail] = instructionParts(settings);
+    const texts = [...presetTexts(messages)];
+    const contains = hint => !!hint && texts.some(text => text.includes(hint));
+    const controlSent = contains(head);
+    return {hint:head || tail, controlSent, sent:(!head || controlSent) && (!tail || contains(tail))};
+}
+
+function addHints(original, head, tail) {
+    const messages = original.slice();
+    const first = messages.findIndex(m => m?.role === 'system' && typeof m.content === 'string');
+    // Keep the existing control location. Only the visible section reminder
+    // can move, and only inside an existing instruction, never a chat turn.
+    if (tail) {
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const m = messages[i];
+            if (i === first) break;
+            if (!['system','developer'].includes(m?.role) || /^example_(user|assistant)$/i.test(m.name)) continue;
+            const parts = Array.isArray(m.content) ? m.content : null;
+            const j = parts?.findLastIndex(p => (!p?.type || p.type === 'text') && typeof p?.text === 'string' && p.text.trim());
+            const text = parts ? parts[j]?.text : m.content;
+            if (typeof text !== 'string' || !text.trim()) continue;
+            if (!text.includes(tail)) {
+                const updated = text + '\n\n' + tail;
+                const content = parts ? parts.slice() : updated;
+                if (parts) content[j] = {...parts[j], text:updated};
+                messages[i] = {...m, content};
+            }
+            tail = '';
+            break;
+        }
+    }
+    const leading = [head,tail].filter(Boolean).join('\n');
+    if (leading) {
+        if (first < 0) messages.unshift({role:'system', content:leading});
+        else if (!messages[first].content.includes(leading)) {
+            messages[first] = {...messages[first], content:messages[first].content + '\n\n' + leading};
+        }
+    }
+    return messages;
 }
 
 function parseBody(text, yaml) {
@@ -194,7 +318,7 @@ export function routeOf(d, s, yaml) {
     } catch { return 'skip'; }
 }
 
-export function prepare(d, s, yaml) {
+export function prepare(d, s, yaml, effective) {
     if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct', 'preset'].includes(s.mode)) return '';
     const patch = {};
     const notes = [];
@@ -252,17 +376,12 @@ export function prepare(d, s, yaml) {
             return '自定义请求体解析失败，保留原请求';
         }
     }
-    const hint = instruction(withPresetMinimum(s, d.messages));
-    if (hint && Array.isArray(d.messages)) {
-        // Clone the array and the edited message so shared prompt objects stay unchanged.
-        const messages = d.messages.slice();
-        const i = messages.findIndex(m => m?.role === 'system' && typeof m.content === 'string');
-        if (i < 0) messages.unshift({ role: 'system', content: hint });
-        else if (!messages[i].content.includes(hint)) messages[i] = { ...messages[i], content: messages[i].content + '\n\n' + hint };
-        patch.messages = messages;
+    const [head,tail] = instructionParts(effective ?? withPresetMinimum(s, d.messages));
+    if ((head || tail) && Array.isArray(d.messages)) {
+        patch.messages = addHints(d.messages,head,tail);
         if (s.mode === 'direct') notes.push('直接创作');
         if (['soft','prompt'].includes(s.mode)) notes.push('软目标 ' + s.budget);
-        if (s.preserve && s.protection !== 'check') notes.push(s.protection === 'strong' ? '加强保护' : '标准保护');
+        if (s.preserve && s.protection !== 'check') notes.push(s.protection === 'full' ? '完整保护' : s.protection === 'strong' ? '加强保护' : '标准保护');
     }
     Object.assign(d, patch);
     return notes.join(' · ') || '未修改';
