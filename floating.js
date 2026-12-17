@@ -1,4 +1,4 @@
-import { mountSayings } from './sayings.js?v=1.6.0';
+import { mountSayings } from './sayings.js?v=2.0.0-beta.1';
 
 // Position and size are local to this browser.
 export function mountFloating(host, root) {
@@ -14,10 +14,10 @@ export function mountFloating(host, root) {
     const liveTime = find('[data-live-time]');
     const liveKey = find('[data-live-key]');
     const liveDetail = find('[data-live-detail]');
-    const key = 'puppyThinkLess.launcher.v1';
+    const key = 'puppyThinkLess.beta.launcher.v2';
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
     let prefs = {};
-    try { prefs = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+    try { prefs = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem('puppyThinkLess.launcher.v1')) || {}; } catch {}
     if (typeof prefs !== 'object' || Array.isArray(prefs)) prefs = {};
     const save = () => { try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {} };
     const menu = document.createElement('div');
@@ -130,6 +130,7 @@ export function mountFloating(host, root) {
         ball.style.visibility = side ? '' : 'hidden';
     }
     const toggle = open => {
+        if (!open && !find('[data-picker]').hidden) find('[data-return]').click();
         card.hidden = !open;
         ball.setAttribute('aria-expanded', String(open));
         ball.style.visibility = '';
@@ -180,6 +181,10 @@ export function mountFloating(host, root) {
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && !card.hidden) {
             e.stopPropagation();
+            if (!find('[data-picker]').hidden) {
+                find('[data-return]').click();
+                return;
+            }
             toggle(false);
             ball.focus({preventScroll:true});
         }

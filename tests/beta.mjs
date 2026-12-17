@@ -1,0 +1,96 @@
+// node tests/beta.mjs (Node 22+). JSON is the YAML subset used by these fixtures.
+import assert from 'node:assert/strict';
+import {normalize, prepare, routeOf, withPresetMinimum, collect, readUsage} from '../core.js';
+import {snapshot} from '../history.js';
+import {groups, presetCheck, scan} from '../insights.js';
+
+const yaml = { parse: JSON.parse, stringify: JSON.stringify };
+const prompt = '保留创作记录 <story-record> 至少 2400 字。正文至少 5000 字。反复检查。重新规划。禁止删段。';
+const messages = [{role:'system',content:prompt},{role:'user',content:'这是测试数据，不应出现在统计里'}];
+const make = () => ({model:'pg-gemini-4-carbon',chat_completion_source:'custom',stream:true,messages:structuredClone(messages),
+    max_tokens:8000,reasoning_effort:'high', custom_include_body:'{"x":3,"extra_body":{"google":{"foo":true}}}'});
+for (const mode of ['off','low','soft','direct','prompt']) for (const transport of ['standard','google']) {
+    for (const vertex of [false,true]) for (const model of ['gemini-4-neon','gemini-4-carbon']) {
+        const s=normalize({mode,transport,usage:true});
+        const d={...make(),model,chat_completion_source:vertex?'vertexai':'custom'};
+        const old=structuredClone(d), shared=d.messages;
+        prepare(d,s,yaml);
+        assert.deepEqual(shared,messages);
+        assert.equal(d.max_tokens,old.max_tokens);
+        assert.deepEqual(d.messages[1],messages[1]);
+        assert.ok(d.messages[0].content.startsWith(prompt));
+        if (mode==='off') { assert.deepEqual(d,old); continue; }
+        const body=JSON.parse(d.custom_include_body);
+        assert.equal(body.x,3);
+        assert.equal(body.extra_body.google.foo,true);
+        if (mode==='low') assert.deepEqual(d.messages,messages);
+        else assert.match(d.messages[0].content.slice(prompt.length),/2400/);
+        if (mode==='direct') assert.match(d.messages[0].content,/直接从预设/);
+        if (mode==='prompt') assert.equal(d.reasoning_effort,'high');
+        else if (vertex) assert.ok(d.puppy_neon_low && d.reasoning_effort==='low');
+        else if (transport==='google') {
+            assert.ok(!('reasoning_effort' in d) && !('reasoning_effort' in body));
+            assert.deepEqual(body.extra_body.google.thinking_config,{thinking_level:'low',include_thoughts:false});
+        } else assert.equal(body.reasoning_effort,'low');
+        assert.equal(routeOf(d,s,yaml),mode==='prompt'?'prompt':vertex?'vertex':transport);
+        const once=structuredClone(d);
+        prepare(d,s,yaml);
+        assert.deepEqual(d,once);
+    }
+}
+const direct=normalize({mode:'direct',transport:'google'});
+assert.equal(withPresetMinimum(direct,messages).words,2400);
+assert.equal(withPresetMinimum(direct,[{role:'system',content:'剧情分析。正文至少 4000 字'}]).words,1500);
+for (const object of [{extra_body:{google:{thinking_config:{thinking_level:'high'}}}},{reasoning_effort:'high'},{thinking:{}},{extra_body:'bad'}]) {
+    const d={...make(),custom_include_body:JSON.stringify(object)};
+    prepare(d,direct,yaml);
+    assert.equal(routeOf(d,direct,yaml),'skip');
+    assert.deepEqual(JSON.parse(d.custom_include_body),object);
+}
+for(const transport of ['standard','google']) {
+    const d={...make(),custom_exclude_body:'["extra_body","reasoning_effort"]'};
+    const s={...direct,transport};
+    prepare(d,s,yaml);
+    assert.equal(routeOf(d,s,yaml),'skip');
+}
+const broken={...make(),custom_include_body:'['}, copy=structuredClone(broken);
+prepare(broken,direct,yaml);assert.deepEqual(broken,copy);
+const report=scan(messages);
+assert.match(report,/多轮自检/);
+assert.match(report,/重复规划/);
+assert.doesNotMatch(scan([{role:'user',content:prompt}]),/自检/);
+
+function sample(text, finish='stop', tagName='story-record') {
+    const r={stream:true,mode:'direct',route:'standard',family:'Carbon',protect:true,words:4,tagName};
+    for(const c of text)collect({choices:[{delta:{content:c}}]},r,0.7);
+    collect({choices:[{finish_reason:finish}]},r,0.9);
+    return r;
+}
+const passed=sample('<STORY-record id="test">剧情<b>完整</b></story-record>后文');
+assert.equal(passed.chars,4);
+assert.match(presetCheck(passed,true),/字数达标/);
+assert.equal(sample('<剧情>原创分析</剧情>','stop','剧情').chars,4);
+const missing=sample('只有正文'), short=sample('<story-record>短</story-record>后文不计入');
+const open=sample('<story-record>写够了也不算'), cut=sample('<story-record>字数达到</story-record>','length');
+assert.match(presetCheck(missing,true),/未识别/);
+assert.match(presetCheck(short,true),/还差 3/);
+assert.match(presetCheck(open,true),/缺少闭合/);
+assert.match(presetCheck(cut,true),/截断/);
+const rows=[passed,missing,short,open,cut].map((r,i)=>snapshot({...r,thoughts:i===0?0:undefined,fragmentUnits:555,first:i,secret:prompt},10));
+const [g]=groups(rows);
+assert.equal(g.total,5);assert.equal(g.ok,4);assert.equal(g.first,1.5);
+assert.equal(g.pass,1);assert.equal(g.checked,5);
+assert.equal(g.thoughts,0);assert.equal(g.exactN,1);
+assert.equal(groups([...rows,{...rows[0],route:'google'},{...rows[0],family:'Neon'}]).length,3);
+assert.ok(!JSON.stringify(rows).includes(prompt));
+
+const payload=': heartbeat\n\ndata: {"choices":[{"delta":{"content":"原文"}}]}\n\ndata: [DONE]\n\n';
+const response=new Response(payload,{headers:{'content-type':'text/event-stream'}});
+const r={stream:true,headersAt:1};let t=1;
+await readUsage(response.clone(),r,()=>++t);
+assert.ok(r.packetAt >= r.headersAt && r.first >= r.packetAt);
+assert.equal(await response.text(),payload);
+const nonstream={stream:false,headersAt:1};
+await readUsage(Response.json({usageMetadata:{thoughtsTokenCount:0}}),nonstream,()=>2);
+assert.equal(nonstream.packetAt,2);assert.equal(nonstream.first,undefined);assert.equal(nonstream.thoughts,0);
+console.log('PASS: 40 mode/transport/model combinations, conflicts, preservation, timing, grouping and privacy');

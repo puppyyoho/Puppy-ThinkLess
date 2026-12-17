@@ -67,7 +67,7 @@ export function stallGuard(context, enabled, doc = document) {
         };
         r.watch = true;
         return function check(seconds) {
-            if (!r.wrote || (r.chars != null && !r.closed) || r.resumeState || r.finish || r.error || r.tools || signal.aborted ||
+            if (!r.wrote || r.malformed || (r.chars != null && (!r.closed || r.chars < r.words)) || r.resumeState || r.finish || r.error || r.tools || signal.aborted ||
                 r.last == null || seconds - r.last < 10 || ticket || revision !== startRev) return;
             const now = context();
             const msg = now.chat?.at(-1);

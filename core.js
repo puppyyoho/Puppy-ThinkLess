@@ -1,6 +1,7 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
+    transport: 'standard', tagName: 'story-record',
 };
 
 export function modelFamily(model) {
@@ -23,20 +24,47 @@ export function normalize(old = {}) {
     s.revision = 13;
     s.budget = Math.max(0, Math.min(8192, Math.round(Number(s.budget) || 0)));
     s.words = Math.max(0, Math.min(20000, Math.round(Number(s.words) || 0)));
+    s.tagName = /^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u.test(String(s.tagName || '')) ? s.tagName : defaults.tagName;
+    if (!['standard','google'].includes(s.transport)) s.transport = 'standard';
+    if (!['low','soft','prompt','direct','off'].includes(s.mode)) s.mode = 'low';
     return s;
 }
 
+// Only raise an existing target for an explicit minimum on the same line
+// as the visible preset section. Do not import the length of the main story.
+export function withPresetMinimum(s, messages) {
+    if (!s.preserve || !s.words || !Array.isArray(messages)) return s;
+    let words = s.words;
+    const tag = '<' + (s.tagName || defaults.tagName).toLowerCase() + '>';
+    for (const m of messages) {
+        if (!['system','developer'].includes(m?.role) || typeof m.content !== 'string') continue;
+        for (const line of m.content.split(/[\n。；;]/)) {
+            const text = line.toLowerCase();
+            const at = text.indexOf(tag);
+            const start = at >= 0 ? at + tag.length : text.search(/创作记录|剧情分析/);
+            if (start < 0) continue;
+            const part = text.slice(start, start + 58).split(/正文|总字数|全文|全篇/)[0];
+            const min = part.match(/(?:至少|不少于|不低于|最低|≥)\s*(\d{1,5})\s*(?:个)?(?:汉)?字/);
+            if (min) words = Math.max(words, Number(min[1]));
+        }
+    }
+    return words === s.words ? s : {...s,words};
+}
+
 export function instruction(s) {
-    if (!['soft', 'prompt'].includes(s.mode)) return '';
-    const target = Number(s.budget) === 0
+    if (!['soft', 'prompt', 'direct'].includes(s.mode)) return '';
+    const target = s.mode === 'direct'
+        ? '直接从预设指定的第一个可见栏目开始创作。沿用角色设定、当前情节与叙事视角，省去预设之外的寒暄、准备说明和重复规划。'
+        : Number(s.budget) === 0
         ? '原生内部推理的目标是 0 tokens，尽量跳过额外推理，直接按预设开始输出。'
         : '仅对模型原生的内部推理，尽量控制在 ' + s.budget + ' tokens 以内。';
     const keep = '完整保留预设指定的可见说明、摘要与正文的标签、顺序、章节和篇幅。';
     const extend = s.words > 0
-        ? '若预设要求输出可见的创作记录或剧情分析（如 <story-record>），该段单独以至少 ' + s.words
+        ? '若预设要求输出可见的创作记录或剧情分析（如 <' + (s.tagName || defaults.tagName) + '>），该段单独以至少 ' + s.words
           + ' 字为目标，预设要求更长时从其要求。按原栏目写足具体情节依据、角色动机和情节衔接，避免空泛概括或重复凑字。标签和正文不计入该段字数，不缩短正文，不新增预设未要求的栏目。'
         : '';
-    return target + '此目标不限制任何可见输出。' + (s.preserve ? keep + extend : '');
+    return target + '此目标不限制任何可见输出。' + (s.preserve ? keep + extend
+        + '保留预设指定的每一个可见栏目及其顺序，逐项写全，成对闭合标签后再进入下一段。不要以摘要取代原栏目。' : '');
 }
 
 function parseBody(text, yaml) {
@@ -47,8 +75,37 @@ function parseBody(text, yaml) {
     return Object.assign(Object.create(null), ...items);
 }
 
+function excluded(d, yaml) {
+    const value = d.custom_exclude_body ? yaml.parse(d.custom_exclude_body) : null;
+    return Array.isArray(value) ? value : typeof value === 'string' ? [value] : Object.keys(value ?? {});
+}
+
+function conflicts(body) {
+    const keys = ['thinking','reasoning','thinkingConfig','thinking_config','generationConfig','generation_config'];
+    return [body, body.extra_body, body.extra_body?.google, body.google].some(obj =>
+        obj && typeof obj === 'object' && keys.some(k => Object.hasOwn(obj, k)));
+}
+
+// Classify only what ST is about to send. Never infer the upstream result.
+export function routeOf(d, s, yaml) {
+    if (s.mode === 'prompt') return 'prompt';
+    if (d.chat_completion_source === 'vertexai') {
+        return d.puppy_neon && d.puppy_neon_low && d.reasoning_effort === 'low' ? 'vertex' : 'skip';
+    }
+    try {
+        const body = parseBody(d.custom_include_body, yaml);
+        const keys = excluded(d, yaml);
+        if (body.model && body.model !== d.model) return 'skip';
+        if (s.transport === 'google') {
+            return !keys.includes('extra_body') && !d.reasoning_effort && !body.reasoning_effort &&
+                body.extra_body?.google?.thinking_config?.thinking_level === 'low' ? 'google' : 'skip';
+        }
+        return !keys.includes('reasoning_effort') && body.reasoning_effort === 'low' && !conflicts(body) ? 'standard' : 'skip';
+    } catch { return 'skip'; }
+}
+
 export function prepare(d, s, yaml) {
-    if (!matches(d, s) || !['low', 'soft', 'prompt'].includes(s.mode)) return '';
+    if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct'].includes(s.mode)) return '';
     const patch = {};
     const notes = [];
     const low = s.mode !== 'prompt';
@@ -67,14 +124,25 @@ export function prepare(d, s, yaml) {
         try {
             const body = parseBody(d.custom_include_body, yaml);
             if (body.model && body.model !== d.model) return '附加请求体覆盖模型，已跳过';
-            const exclude = d.custom_exclude_body ? yaml.parse(d.custom_exclude_body) : null;
-            const keys = Array.isArray(exclude) ? exclude : typeof exclude === 'string' ? [exclude] : Object.keys(exclude ?? {});
+            const keys = excluded(d, yaml);
+            let injected = false;
             if (low) {
-                if (keys.includes('reasoning_effort')) notes.push('排除列表阻止了 low');
-                else if (['thinking','reasoning','thinkingConfig','thinking_config','generationConfig','generation_config'].some(k => k in body)) {
-                    notes.push('已有思考配置，跳过 low');
-                } else {
+                if (conflicts(body)) notes.push('已有思考配置，跳过注入');
+                else if (s.transport === 'google') {
+                    const extra = body.extra_body ?? {};
+                    const google = extra.google ?? {};
+                    if (keys.includes('extra_body')) notes.push('排除列表阻止了 Google 参数');
+                    else if ('reasoning_effort' in body || [extra,google].some(x => typeof x !== 'object' || Array.isArray(x))) {
+                        notes.push('附加参数冲突，跳过 Google 注入');
+                    } else {
+                        body.extra_body = {...extra, google: {...google, thinking_config: {thinking_level:'low', include_thoughts:false}}};
+                        injected = true;
+                        notes.push('Google 专属 low · 不请求推理摘要');
+                    }
+                } else if (keys.includes('reasoning_effort')) notes.push('排除列表阻止了 low');
+                else {
                     patch.reasoning_effort = body.reasoning_effort = 'low';
+                    injected = true;
                     notes.push('已设置 low');
                 }
             }
@@ -85,14 +153,16 @@ export function prepare(d, s, yaml) {
                     notes.push('已请求用量');
                 }
             }
-            if (patch.reasoning_effort || (usage && body.stream_options?.include_usage)) {
+            if (injected || (usage && body.stream_options?.include_usage)) {
                 patch.custom_include_body = yaml.stringify(body);
+                // Only remove the competing ST field on the outbound copy after serialization succeeds.
+                if (injected && s.transport === 'google') delete d.reasoning_effort;
             }
         } catch {
             return '自定义请求体解析失败，保留原请求';
         }
     }
-    const hint = instruction(s);
+    const hint = instruction(withPresetMinimum(s, d.messages));
     if (hint && Array.isArray(d.messages)) {
         // Clone the array and the edited message so shared prompt objects stay unchanged.
         const messages = d.messages.slice();
@@ -100,7 +170,7 @@ export function prepare(d, s, yaml) {
         if (i < 0) messages.unshift({ role: 'system', content: hint });
         else if (!messages[i].content.includes(hint)) messages[i] = { ...messages[i], content: messages[i].content + '\n\n' + hint };
         patch.messages = messages;
-        notes.push('软目标 ' + s.budget);
+        notes.push(s.mode === 'direct' ? '直接创作' : '软目标 ' + s.budget);
     }
     Object.assign(d, patch);
     return notes.join(' · ') || '未修改';
@@ -177,12 +247,17 @@ export function fragmentEstimate(r) {
 function countPreset(r, text) {
     if (typeof text !== 'string' || !text || r.closed) return;
     let tag = r.tag || '';
+    const name = (r.tagName || defaults.tagName).toLowerCase();
     for (const c of text) {
         if (c === '<') { tag = '<'; continue; }
         if (tag) {
             if (c === '>') {
-                if (tag === '<story-record') r.chars ??= 0;
-                if (tag === '</story-record' && r.chars != null) {
+                const tagName = tag.trim().split(/\s+/, 1)[0];
+                if (tagName === '<' + name && !tag.endsWith('/')) {
+                    if (r.chars != null) r.malformed = true;
+                    r.chars ??= 0;
+                }
+                if (tagName === '</' + name && r.chars != null) {
                     r.closed = true;
                     tag = '';
                     break;
@@ -208,7 +283,7 @@ export function collect(data, r, elapsed) {
     collectFragments(r, delta ?? choice?.message, parts, elapsed);
     const content = delta?.content ?? choice?.message?.content ?? choice?.text ??
         parts.filter(part => !part.thought).map(part => part.text || '').join('');
-    if (r.words > 0 || r.watch) countPreset(r, content);
+    if (r.words > 0 || r.protect || r.watch) countPreset(r, content);
     if (r.outputUnits != null && typeof content === 'string' && content) r.outputUnits += textUnits(content);
     if (r.watch && typeof content === 'string' && content.length) {
         r.received = (r.received || 0) + content.length;
@@ -224,7 +299,11 @@ export function collect(data, r, elapsed) {
         r.first ??= elapsed;
         r.last = elapsed;
     }
-    if (choice?.finish_reason) r.finish = choice.finish_reason;
+    if (choice?.finish_reason) {
+        const reason = String(choice.finish_reason).toLowerCase();
+        r.finish = ['max_tokens','max_output_tokens'].includes(reason) ? 'length' : reason;
+        if (!['stop','length','content_filter','tool_calls','function_call','end_turn'].includes(r.finish)) r.unconfirmed = true;
+    }
     if (data?.error || data?.type === 'error') r.error = true;
 }
 
@@ -232,6 +311,15 @@ export function collect(data, r, elapsed) {
 // Parse a clone only. Keep counters and timestamps, never a transcript.
 export async function readUsage(response, r, elapsed) {
     const type = response.headers.get('content-type')?.toLowerCase() ?? '';
+    if (r.headersAt != null && response.body) {
+        const stream = response.body.pipeThrough(new TransformStream({
+            transform(chunk, controller) {
+                if (chunk.byteLength) r.packetAt ??= elapsed();
+                controller.enqueue(chunk);
+            },
+        }));
+        response = new Response(stream, {headers:response.headers});
+    }
     if (!type.includes('event-stream') && (!r.stream || type.includes('application/json'))) {
         collect(await response.json(), r, elapsed());
         return;

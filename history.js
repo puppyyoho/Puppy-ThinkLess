@@ -1,8 +1,8 @@
-import { phase, fragmentEstimate } from './core.js?v=1.6.0';
+import { phase, fragmentEstimate } from './core.js?v=2.0.0-beta.1';
+import { renderComparison, routes, modes as names, time as measured } from './insights.js?v=2.0.0-beta.1';
 
-const key = 'puppyThinkLess.stats.v1';
+const key = 'puppyThinkLess.beta.stats.v2';
 const limit = 50;
-const names = { low:'仅调低', soft:'调低＋目标', prompt:'仅目标' };
 const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 
 // Never spread a request or response into storage. Save only explicit metrics.
@@ -14,6 +14,8 @@ export function snapshot(r, duration) {
         fragmentEstimate: fragmentEstimate(r),
         first: r.first, reasoningAt: r.reasoningAt, duration,
         words: r.words, chars: r.chars, closed: !!r.closed,
+        protect: !!r.protect, malformed: !!r.malformed, stream: !!r.stream, route: r.route,
+        headersAt:r.headersAt, packetAt:r.packetAt, displayAt:r.displayAt,
     };
 }
 
@@ -27,6 +29,7 @@ export function historyPanel(root, onDelete) {
     let cache = [];
     let persistent = true;
     let confirmTimer;
+    let comparing = false;
 
     function read() {
         if (!persistent) return cache;
@@ -46,9 +49,13 @@ export function historyPanel(root, onDelete) {
         disarm();
         opener.textContent = '记录 · ' + rows.length;
         clear.disabled = !rows.length;
-        note.textContent = !persistent ? '本地存储不可用，仅保留本页记录' :
+        find('[data-recent]').setAttribute('aria-pressed', String(!comparing));
+        find('[data-compare]').setAttribute('aria-pressed', String(comparing));
+        note.textContent = comparing && rows.length ? '最近 50 条测试记录。完成样本取中位数，括号内为有效样本数。思考只计接口实测。缺标签、未闭合或截断均不达标。' :
+            !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
+        if (comparing) return renderComparison(list, rows);
         for (const row of rows) {
             const item = document.createElement('article');
             const date = new Date(row.at);
@@ -75,11 +82,15 @@ export function historyPanel(root, onDelete) {
             const extra = document.createElement('small');
             const parts = [];
             if (row.family) parts.push(row.family);
+            if (row.route) parts.push(routes[row.route]);
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
             if (row.candidates != null) parts.push('候选输出 ' + row.candidates + ' tokens');
-            if (row.words) parts.push('预设 ' + (row.chars ?? '—') + ' / ' + row.words + ' 字' + (row.chars != null && !row.closed ? '（未闭合）' : ''));
+            if (row.protect) parts.push('预设 ' + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
+                (row.chars == null ? '（未识别）' : row.malformed ? '（嵌套异常）' : !row.closed ? '（未闭合）' : row.chars < row.words ? '（不足）' : '（已闭合）'));
             extra.textContent = parts.join(' · ');
-            item.append(line,stat,metrics,extra);
+            const delivery = document.createElement('small');
+            delivery.textContent = '响应头 ' + measured(row.headersAt) + ' · 首块 ' + measured(row.packetAt) + ' · 显示 ' + measured(row.displayAt);
+            item.append(line,stat,metrics,delivery,extra);
             list.append(item);
         }
     }
@@ -98,7 +109,9 @@ export function historyPanel(root, onDelete) {
         else disarm();
         card.scrollTop = 0;
     }
-    opener.onclick = () => show(true);
+    opener.onclick = () => { comparing = false; show(true); };
+    find('[data-recent]').onclick = () => { comparing = false; render(); };
+    find('[data-compare]').onclick = () => { comparing = true; render(); };
     find('[data-back]').onclick = () => show(false);
     clear.onclick = () => {
         if (confirmTimer) {
