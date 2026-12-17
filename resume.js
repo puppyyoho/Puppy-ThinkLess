@@ -6,12 +6,14 @@ export function trackOutput(context, signal) {
     let length = proc.result?.length ?? 0;
     let rendered = 0;
     return (r, now) => {
-        if (r.first == null || signal.aborted || proc.isStopped || proc.isFinished) return;
+        if (signal.aborted || proc.isStopped) return;
         const current = context();
         if (current.streamingProcessor !== proc) return;
         const next = proc.result?.length ?? 0;
+        // Never turn a local display sample into a received token or arm continuation.
+        if (r.first == null && next > length && proc.result.trim()) r.localAt ??= now;
         const visible = current.chat?.[proc.messageId]?.mes?.length ?? 0;
-        if (next !== length || visible !== rendered) r.last = now;
+        if (r.first != null && (next !== length || visible !== rendered)) r.last = now;
         length = next;
         rendered = visible;
     };
@@ -67,7 +69,7 @@ export function stallGuard(context, enabled, doc = document) {
         };
         r.watch = true;
         return function check(seconds) {
-            if (!r.wrote || r.ambiguous || r.malformed || (r.chars != null && (!r.closed || r.chars < r.words)) || r.resumeState || r.finish || r.error || r.tools || signal.aborted ||
+            if (r.statsLost || r.localAt != null || !r.wrote || r.ambiguous || r.malformed || (r.chars != null && (!r.closed || r.chars < r.words)) || r.resumeState || r.finish || r.error || r.tools || signal.aborted ||
                 r.last == null || seconds - r.last < 10 || ticket || revision !== startRev) return;
             const now = context();
             const msg = now.chat?.at(-1);

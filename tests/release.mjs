@@ -130,3 +130,64 @@ const vertexReply={tagMode:'auto',tagOptions:['剧情分析'],protect:true};
 collect({candidates:[{content:{parts:[{thought:true,text:'<剧情分析>排除</剧情分析>'},{text:'<剧情分析>写完</剧情分析>'}]}}]},vertexReply,1);
 assert.equal(vertexReply.chars,2);
 console.log('PASS: auto, manual, multiple matches, no match, chunked tags, Vertex and migration');
+
+// A clone must emit deltas before EOF, even with a bad MIME type. Split
+// both the UTF-8 text and CRLF line endings across single-byte chunks.
+import {liveStats,phase} from '../core.js';
+import {trackOutput,stallGuard} from '../resume.js';
+const encoder = new TextEncoder();
+for (const newline of ['\n','\r\n','\r']) {
+    const data = [
+        ': ping','','event: message','data: {"choices": [','data: {"delta":{"content":"春天"}}]}','',
+        'data: {"usage":{"completion_tokens_details":{"reasoning_tokens":0}}}','','data: [DONE]','','',
+    ].join(newline);
+    let writer;
+    const source = new Response(new ReadableStream({start(ctrl){writer=ctrl;}}),{headers:{'Content-Type':'application/json'}});
+    const row = {stream:true,headersAt:1,outputUnits:0};
+    const reading = readUsage(source.clone(),row,()=>2);
+    for(const b of encoder.encode(data)) writer.enqueue(Uint8Array.of(b));
+    const timeout = setTimeout(()=>writer.error(Error('waited for EOF')),3000);
+    await reading;
+    clearTimeout(timeout);
+    writer.close();
+    assert.equal(await source.text(),data);
+    assert.equal(row.first,2);
+    assert.equal(row.thoughts,0);
+    assert.equal(row.outputUnits,8);
+}
+const jsonRow={stream:true};
+await readUsage(new Response(JSON.stringify({choices:[{message:{content:'ok'}}],usage:{completion_tokens:7}},null,2),
+    {headers:{'content-type':'application/json'}}),jsonRow,()=>3);
+assert.equal(jsonRow.total,7);
+assert.equal(jsonRow.first,3);
+const interrupted={stream:true};
+await readUsage(new Response('{"choices":[{"delta":{"content":"unfinished"}}]}\n'),interrupted,()=>1);
+assert.equal(interrupted.unconfirmed,true);
+
+const ac=new AbortController();
+const proc={type:'normal',abortController:ac,result:'',messageId:0};
+const current={streamingProcessor:proc,chat:[{mes:'正文'}],chatId:'chat',mainApi:'openai',eventTypes:{},
+    chatCompletionSettings:{chat_completion_source:'custom'},getChatCompletionModel:()=>make().model,
+    stopGeneration:()=>assert.fail('unexpected continuation')};
+const local={stream:true,mode:'soft',outputUnits:0};
+const sampleOutput=trackOutput(()=>current,ac.signal);
+assert.equal(trackOutput(()=>current,new AbortController().signal),undefined);
+const check=stallGuard(()=>current,()=>true,{addEventListener(){},querySelector:()=>({})})
+    .arm(local,{...make(),type:'normal'},ac.signal);
+proc.result='正文';
+sampleOutput(local,4);
+assert.equal(local.localAt,4);
+assert.equal(local.first,undefined);
+assert.equal(local.wrote,undefined);
+assert.equal(local.thoughts,undefined);
+assert.equal(liveStats(local,20,false).label,'输出中');
+assert.equal(phase(local,false),'正在输出正文');
+check(20);
+collect({choices:[{delta:{content:'正文'}}]},local,21);
+check(34);
+delete local.localAt;
+local.statsLost=true;
+check(35);
+assert.equal(phase(local,true),'统计读取中断');
+assert.ok(!JSON.stringify(snapshot(local,35)).includes('正文'));
+console.log('PASS: mislabeled SSE, multiline events, JSON, local output and continuation guards');

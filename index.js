@@ -1,10 +1,10 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates } from './core.js?v=2.0.0';
-import { scan, mountTimings, observeDisplay, presetCheck, routes } from './insights.js?v=2.0.0';
-import { mountFloating } from './floating.js?v=2.0.0';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.0.1';
+import { scan, mountTimings, observeDisplay, presetCheck, routes } from './insights.js?v=2.0.1';
+import { mountFloating } from './floating.js?v=2.0.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.0.0';
-import { stallGuard, trackOutput } from './resume.js?v=2.0.0';
+import { snapshot, historyPanel } from './history.js?v=2.0.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.0.1';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -29,7 +29,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.0.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.0.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -132,7 +132,7 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.0.0</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.0.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -212,8 +212,15 @@ function sync() {
 let generation = 0;
 let timer;
 let active = false;
+let foregroundSignal;
+function hasForeground() {
+    if (!foregroundSignal || foregroundSignal.aborted) return false;
+    const proc = SillyTavern.getContext().streamingProcessor;
+    return proc?.abortController?.signal === foregroundSignal && !proc.isStopped && !proc.isFinished;
+}
 function reset() {
     active = false;
+    foregroundSignal = undefined;
     displayed = null;
     generation++;
     clearInterval(timer);
@@ -348,6 +355,12 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
 
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     if (s.mode === 'off' || !matches(data, s)) return;
+    // This event has no AbortSignal. Always prepare the request, but don't
+    // clear the active chat's UI for another extension's concurrent request.
+    if (hasForeground()) {
+        prepare(data, s, yaml);
+        return;
+    }
     sync();
     reset();
     options = tagCandidates(data.messages);
@@ -377,7 +390,7 @@ function draw(r, now, done) {
         }
     }
     timings(r);
-    const warn = r.failure || r.error || r.unconfirmed || ['length','content_filter'].includes(r.finish);
+    const warn = r.failure || r.error || r.statsLost || r.unconfirmed || ['length','content_filter'].includes(r.finish);
     ui.state(warn ? 'warn' : !done ? 'busy' : r.target != null && r.thoughts > r.target ? 'over' : 'done');
     const live = liveStats(r, now, done);
     ui.live(live, done);
@@ -397,6 +410,8 @@ function draw(r, now, done) {
     $p('[data-first]').textContent = seconds(r.first);
     $p('[data-time]').textContent = seconds(now);
     const info = [];
+    if (r.localAt != null && r.first == null) info.push('酒馆出字约 ' + seconds(r.localAt) + '（本地观察）');
+    if (r.localDone && r.protect) info.push('按酒馆收到的正文核对预设');
     if (r.candidates != null) info.push('候选输出 ' + r.candidates + ' tokens');
     $p('[data-preset]').textContent = presetCheck(r,done);
     if (r.total != null) info.push('输出总计 ' + r.total + ' tokens');
@@ -407,16 +422,57 @@ function draw(r, now, done) {
     $p('[data-extra]').textContent = info.join(' · ');
 }
 
+// Stop only the statistics reader if ST has already finished consuming its
+// independent branch. Give trailing usage frames a chance to arrive first.
+async function observeUsage(response, r, elapsed, proc, signal, id) {
+    const stop = new AbortController();
+    let finishedAt;
+    const watchdog = proc && setInterval(() => {
+        if (signal.aborted || proc.isStopped) stop.abort();
+        else if (proc.isFinished || SillyTavern.getContext().streamingProcessor !== proc || id !== generation) {
+            finishedAt ??= elapsed();
+            if (elapsed() - finishedAt >= 1) stop.abort();
+        }
+    }, 250);
+    try {
+        await readUsage(response.clone(), r, elapsed, stop.signal);
+        if (stop.signal.aborted || (r.first == null && (r.localAt != null || proc?.result?.trim()))) r.statsLost = true;
+    } catch {
+        // A failed clone/decoder does not imply that the original request failed.
+        r.statsLost = true;
+    } finally {
+        clearInterval(watchdog);
+    }
+    if (!r.statsLost) return;
+    // Keep sampling this specific processor while its original stream runs.
+    while (proc && !signal.aborted && !proc.isFinished && !proc.isStopped && id === generation &&
+        SillyTavern.getContext().streamingProcessor === proc) {
+        await new Promise(resolve => setTimeout(resolve, 250));
+    }
+    if (signal?.aborted || proc?.isStopped) {
+        r.failure = proc?.isStopped ? '酒馆流中断' : '已停止';
+        return;
+    }
+    if (!proc?.isFinished || !proc.result?.trim()) return;
+    r.localDone = true;
+    if (!r.protect) return;
+    // Recount once, from the start, without duplicating partially parsed text.
+    const local = {tagMode:r.tagMode, tagName:r.tagName, tagOptions:r.tagOptions};
+    countPreset(local, proc.result);
+    for (const key of ['chars','closed','malformed','ambiguous','matchedTag','matches']) r[key] = local[key];
+}
+
 // Observe only matching same-origin requests. Return ST's original promise unchanged.
 const previous = window.fetch;
 window.fetch = function(input, init) {
-    let r, check, progress;
+    let r, check, progress, proc, routeLabel;
     try {
         if (s.monitor && s.mode !== 'off' && typeof init?.body === 'string' && init.method === 'POST') {
             const url = new URL(typeof input === 'string' ? input : input.url, location.href);
             if (url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate') {
                 const d = JSON.parse(init.body);
-                if (matches(d, s)) {
+                const background = hasForeground() && (init.signal !== foregroundSignal || d.type === 'quiet');
+                if (matches(d, s) && !background) {
                     const effective = withPresetMinimum(s,d.messages);
                     const hint = instruction(effective);
                     const sent = hint && d.messages?.some(m => m.role === 'system' && typeof m.content === 'string' && m.content.includes(hint));
@@ -426,10 +482,18 @@ window.fetch = function(input, init) {
                         outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
                         tagMode:s.tagMode, tagOptions:tagCandidates(d.messages),
                         words: s.preserve ? effective.words : 0, target: sent && s.mode !== 'direct' ? s.budget : null };
-                    if (hint && !sent) r.route = 'skip';
-                    if (r.route === 'skip') $p('[data-status]').textContent += ' · ' + routes.skip;
+                    routeLabel = routes[r.route];
+                    if (r.route === 'skip' || (hint && !sent)) {
+                        const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
+                        const notes = $p('[data-status]').textContent.split(' · ').slice(1)
+                            .filter(note => /跳过|阻止|冲突|解析失败/.test(note));
+                        $p('[data-status]').textContent = [d.model,routeLabel,hintStatus,...notes].join(' · ');
+                        if (hint && !sent) routeLabel += ' · 提示词未确认';
+                    }
+                    if (hint && !sent) r.hintMissing = true;
                     check = guard.arm(r, d, init.signal);
                     if (r.stream) progress = trackOutput(() => SillyTavern.getContext(), init.signal);
+                    if (progress) proc = SillyTavern.getContext().streamingProcessor;
                 }
             }
         }
@@ -438,9 +502,10 @@ window.fetch = function(input, init) {
     if (!r) return request;
     const id = ++generation;
     active = true;
+    foregroundSignal = proc ? init.signal : undefined;
     const modeName = modes.find(([k])=>k===r.mode)?.[1];
     $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
-        + ' · ' + routes[r.route] + (r.stream ? ' · 流式' : ' · 非流式');
+        + ' · ' + routeLabel + (r.stream ? ' · 流式' : ' · 非流式');
     const start = performance.now();
     const elapsed = () => (performance.now() - start) / 1000;
     let finishDisplay;
@@ -458,9 +523,11 @@ window.fetch = function(input, init) {
     request.then(async response => {
         r.headersAt = elapsed();
         if (!response.ok) r.failure = 'HTTP ' + response.status;
-        else await readUsage(response.clone(), r, elapsed);
-    }).catch(error => {
-        r.failure = init.signal?.aborted || error?.name === 'AbortError' ? '已停止' : '请求或统计中断';
+        else await observeUsage(response, r, elapsed, proc, init.signal, id);
+    }, error => {
+        r.failure = init.signal?.aborted || error?.name === 'AbortError' ? '已停止' : '请求中断';
+    }).catch(() => {
+        r.statsLost = true;
     }).finally(async () => {
         const duration = elapsed();
         if (id === generation) clearInterval(timer);

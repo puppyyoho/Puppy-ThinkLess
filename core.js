@@ -288,7 +288,7 @@ export function fragmentEstimate(r) {
 
 // Only count letters and digits inside the visible preset block. Carry at
 // most a short partial tag across SSE boundaries, never retain message text.
-function countPreset(r, text) {
+export function countPreset(r, text) {
     if (typeof text !== 'string' || !text || r.ambiguous) return;
     let tag = r.tag || '';
     const auto = r.tagMode === 'auto';
@@ -365,47 +365,67 @@ export function collect(data, r, elapsed) {
 
 // ST may pipe SSE without forwarding the upstream Content-Type header.
 // Parse a clone only. Keep counters and timestamps, never a transcript.
-export async function readUsage(response, r, elapsed) {
+export async function readUsage(response, r, elapsed, stop) {
     const type = response.headers.get('content-type')?.toLowerCase() ?? '';
-    if (r.headersAt != null && response.body) {
-        const stream = response.body.pipeThrough(new TransformStream({
-            transform(chunk, controller) {
-                if (chunk.byteLength) r.packetAt ??= elapsed();
-                controller.enqueue(chunk);
-            },
-        }));
-        response = new Response(stream, {headers:response.headers});
-    }
-    if (!type.includes('event-stream') && (!r.stream || type.includes('application/json'))) {
-        collect(await response.json(), r, elapsed());
-        return;
-    }
-    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    // ST chooses its SSE reader by request mode. Some gateways label SSE as JSON.
+    const streaming = r.stream || type.includes('event-stream');
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    const cancel = () => { reader.cancel().catch(() => {}); };
+    stop?.addEventListener('abort', cancel, {once:true});
     let tail = '';
+    let partial = '';
     let seen = false;
+    let sse = false;
+    let deltaFrame = false;
+    const consume = line => {
+        if (!line.trim()) {
+            if (sse) partial = '';
+            return;
+        }
+        if (line.startsWith('data:')) {
+            sse = true;
+            line = line.slice(5).trimStart();
+        } else if (sse || /^(?:event:|id:|retry:|:)/.test(line)) return;
+        if (line.trim() === '[DONE]') return true;
+        if (!partial && !line.trimStart().startsWith('{')) return;
+        partial += line + '\n';
+        if (partial.length > 2000000) throw Error('Oversized event');
+        if (!line.trimEnd().endsWith('}')) return;
+        let data;
+        try { data = JSON.parse(partial); } catch { return; }
+        partial = '';
+        if (data?.choices?.[0]?.delta) deltaFrame = true;
+        collect(data, r, elapsed());
+        seen = true;
+    };
     try {
-        while (true) {
+        while (!stop?.aborted) {
             const {done, value} = await reader.read();
-            const lines = (tail + (value || '')).split(/\r?\n/);
-            tail = done ? '' : lines.pop();
-            if (tail.length > 2000000) throw Error('Oversized event');
-            for (const line of lines) {
-                const payload = line.startsWith('data:') ? line.slice(5).trim() : line.trim();
-                if (payload === '[DONE]') return;
-                if (!payload.startsWith('{')) continue;
-                try {
-                    collect(JSON.parse(payload), r, elapsed());
-                    seen = true;
-                } catch { /* ignore non-JSON heartbeats */ }
+            if (stop?.aborted) return;
+            if (value?.byteLength && r.headersAt != null) r.packetAt ??= elapsed();
+            tail += decoder.decode(value, {stream:!done});
+            if (!streaming) {
+                if (!done) continue;
+                collect(JSON.parse(tail), r, elapsed());
+                return;
             }
+            // A CRLF can straddle two chunks. Keep a trailing CR for the next read.
+            const cr = !done && tail.endsWith('\r');
+            const lines = (cr ? tail.slice(0,-1) : tail).split(/\r\n|\r|\n/);
+            tail = done ? '' : lines.pop();
+            if (cr) tail += '\r';
+            if (tail.length > 2000000) throw Error('Oversized event');
+            for (const line of lines) if (consume(line)) return;
             if (done) {
                 if (!seen) throw Error('Missing response');
-                if (!r.finish && !r.error && r.thoughts == null && r.total == null) r.unconfirmed = true;
+                if ((sse || deltaFrame) && !r.finish && !r.error && r.thoughts == null && r.total == null) r.unconfirmed = true;
                 break;
             }
         }
     } finally {
-        reader.cancel().catch(() => {});
+        stop?.removeEventListener('abort', cancel);
+        cancel();
     }
 }
 
@@ -415,10 +435,11 @@ export function phase(r, done) {
     if (r.error) return '接口报错';
     if (r.finish === 'length') return '达到输出上限';
     if (r.finish === 'content_filter') return '内容被过滤';
+    if (r.statsLost && done) return r.localDone ? '酒馆已输出 · 统计不完整' : '统计读取中断';
     if (r.unconfirmed) return '流结束，未收到完成标记';
     if (done) return '已完成';
     if (r.finish) return '等待流结束';
-    if (r.first != null) return '正在输出正文';
+    if (r.first != null || r.localAt != null) return '正在输出正文';
     if (r.reasoningAt != null) return '收到推理片段';
     return r.stream ? '等待正文首字' : '等待完整回复';
 }
@@ -440,31 +461,33 @@ function shortTokens(exact, estimate) {
 }
 
 export function liveStats(r, now, done) {
-    const writing = r.first != null;
+    const local = r.first == null && r.localAt != null;
+    const writing = r.first != null || local;
     const thinking = !writing && r.reasoningAt != null;
     const gap = now - (r.last ?? now);
-    const first = shortTime(r.first);
+    const first = shortTime(r.first ?? r.localAt);
     const output = shortTokens(done ? r.total ?? r.candidates : undefined,
         r.outputUnits > 0 ? Math.ceil(r.outputUnits / 4) : undefined);
     const reason = shortTokens(r.thoughts, fragmentEstimate(r));
     let label = writing ? '输出中' : thinking ? '思考中' : '等待中';
     let tone = writing ? 'writing' : thinking ? 'thinking' : 'waiting';
-    let key = thinking ? '推理' : writing ? '首字 ' + first : '首字';
+    let key = thinking ? '推理' : local ? '酒馆出字' : writing ? '首字 ' + first : '首字';
     let detail = thinking ? reason : writing ? output : '—';
+    if (local) detail = '≈' + first;
     if (r.resumeState) {
         label = r.resumeState.includes('准备') ? '待续写' : r.resumeState.includes('尝试') ? '尝试续写' : '未续写';
         tone = 'paused';
     } else if (done || r.error || r.failure || r.finish) {
         const issue = r.failure === '已停止' ? '已停止' : r.failure || r.error ? '出错了'
             : r.finish === 'length' ? '到上限' : r.finish === 'content_filter' ? '已过滤'
-            : r.unconfirmed ? '流中断' : null;
+            : r.statsLost ? '统计缺失' : r.unconfirmed ? '流中断' : null;
         label = issue ?? (done ? '已完成' : '收尾中');
         tone = issue ? 'paused' : done ? 'complete' : 'writing';
         if (!writing && output !== '—') {
             key = '输出';
             detail = output;
         }
-    } else if (r.stream && writing && gap >= 10 && !r.tools) {
+    } else if (r.stream && writing && !local && !r.statsLost && gap >= 10 && !r.tools) {
         label = '已停顿';
         tone = 'paused';
         key = '输出';
@@ -478,12 +501,13 @@ export function compare(r, done) {
     if (r.thoughts == null) {
         if (fragmentEstimate(r) != null) return '仅估算回传片段';
         if (!done) return '等待用量回传';
+        if (r.statsLost) return '未读取到思考用量';
         if (r.failure || r.error) return '统计不可用';
         if (r.total != null || r.candidates != null) return '未返回思考分项';
         return r.stream && !r.vertex && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
     }
     if (!done) return '接口已回传用量';
-    if (r.resumeState || r.failure || r.error || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';
+    if (r.resumeState || r.failure || r.error || r.statsLost || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';
     if (r.target == null) return '未设软目标';
     const difference = r.thoughts - r.target;
     if (difference === 0) return '恰好达到目标';

@@ -1,5 +1,5 @@
-import { phase, fragmentEstimate } from './core.js?v=2.0.0';
-import { renderComparison, routes, modes as names, time as measured } from './insights.js?v=2.0.0';
+import { phase, fragmentEstimate } from './core.js?v=2.0.1';
+import { renderComparison, routes, modes as names, time as measured } from './insights.js?v=2.0.1';
 
 const key = 'puppyThinkLess.stats.v1';
 const limit = 50;
@@ -12,7 +12,7 @@ export function snapshot(r, duration) {
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
-        first: r.first, reasoningAt: r.reasoningAt, duration,
+        first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, closed: !!r.closed,
         protect: !!r.protect, malformed: !!r.malformed, ambiguous: !!r.ambiguous, stream: !!r.stream, route: r.route,
         headersAt:r.headersAt, packetAt:r.packetAt, displayAt:r.displayAt,
@@ -85,6 +85,8 @@ export function historyPanel(root, onDelete) {
             const parts = [];
             if (row.family) parts.push(row.family);
             if (row.route) parts.push(routes[row.route]);
+            if (row.hintMissing) parts.push('提示词未确认');
+            if (row.first == null && row.localAt != null) parts.push('酒馆出字约 ' + sec(row.localAt));
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
             if (row.candidates != null) parts.push('候选输出 ' + row.candidates + ' tokens');
             if (row.protect ?? (row.words > 0)) parts.push('预设 ' + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
