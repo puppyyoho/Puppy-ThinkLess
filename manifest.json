@@ -1,0 +1,12 @@
+{
+    "display_name": "Puppy ThinkLess",
+    "loading_order": 190,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "Puppy",
+    "version": "1.0.0",
+    "auto_update": false,
+    "homePage": "https://github.com/puppyyoho/Puppy-ThinkLess"
+}
