@@ -1,20 +1,35 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
-    mode: 'low', budget: 64, preserve: true, usage: false, monitor: true, alias: '',
+    mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
 };
 
 export function matches(data, settings) {
-    if (data?.chat_completion_source !== 'custom' || typeof data.model !== 'string') return false;
+    if (!['custom','vertexai'].includes(data?.chat_completion_source) || typeof data.model !== 'string') return false;
     const id = data.model.trim().toLowerCase();
     return Boolean(id) && (id === settings.alias.trim().toLowerCase()
         || /(?:^|[^a-z0-9])gemini[._ -]*4[._ -]*neon(?:$|[^a-z0-9])/.test(id));
 }
 
+export function normalize(old = {}) {
+    const s = { ...defaults, ...old };
+    if (!old.revision && [32,64].includes(Number(s.budget))) s.budget = 0;
+    s.revision = 13;
+    s.budget = Math.max(0, Math.min(8192, Math.round(Number(s.budget) || 0)));
+    s.words = Math.max(0, Math.min(20000, Math.round(Number(s.words) || 0)));
+    return s;
+}
+
 export function instruction(s) {
     if (!['soft', 'prompt'].includes(s.mode)) return '';
-    const n = Math.max(1, Math.min(8192, Math.round(Number(s.budget) || 64)));
-    return '仅对模型原生、不可见的内部推理，尽量控制在 ' + n + ' tokens 以内。此目标不限制任何可见输出。'
-        + (s.preserve ? '请完整保留预设要求的可见说明、推理摘要和正文，遵循原有标签、顺序、分段与篇幅要求，不要因该目标省略或缩短任何可见段落。' : '');
+    const target = Number(s.budget) === 0
+        ? '原生内部推理的目标是 0 tokens，尽量跳过额外推理，直接按预设开始输出。'
+        : '仅对模型原生的内部推理，尽量控制在 ' + s.budget + ' tokens 以内。';
+    const keep = '完整保留预设指定的可见说明、摘要与正文的标签、顺序、章节和篇幅。';
+    const extend = s.words > 0
+        ? '若预设要求输出可见的创作记录或剧情分析（如 <story-record>），该段单独以至少 ' + s.words
+          + ' 字为目标，预设要求更长时从其要求。按原栏目写足具体情节依据、角色动机和情节衔接，避免空泛概括或重复凑字。标签和正文不计入该段字数，不缩短正文，不新增预设未要求的栏目。'
+        : '';
+    return target + '此目标不限制任何可见输出。' + (s.preserve ? keep + extend : '');
 }
 
 function parseBody(text, yaml) {
@@ -30,8 +45,17 @@ export function prepare(d, s, yaml) {
     const patch = {};
     const notes = [];
     const low = s.mode !== 'prompt';
-    const usage = s.usage && d.stream;
-    if (low || usage) {
+    const vertex = d.chat_completion_source === 'vertexai';
+    const usage = s.usage && d.stream && !vertex;
+    if (vertex) {
+        patch.puppy_neon = true;
+        notes.push('Vertex AI');
+        if (low) {
+            patch.puppy_neon_low = true;
+            patch.reasoning_effort = 'low';
+            notes.push('请求 LOW · 需后端支持');
+        }
+    } else if (low || usage) {
         try {
             const body = parseBody(d.custom_include_body, yaml);
             if (body.model && body.model !== d.model) return '附加请求体覆盖模型，已跳过';
@@ -78,6 +102,33 @@ function count(...values) {
     return values.find(n => Number.isSafeInteger(n) && n >= 0);
 }
 
+// Only count letters and digits inside the visible preset block. Carry at
+// most a short partial tag across SSE boundaries, never retain message text.
+function countPreset(r, text) {
+    if (typeof text !== 'string' || !text || r.closed) return;
+    let tag = r.tag || '';
+    for (const c of text) {
+        if (c === '<') { tag = '<'; continue; }
+        if (tag) {
+            if (c === '>') {
+                if (tag === '<story-record') r.chars ??= 0;
+                if (tag === '</story-record' && r.chars != null) {
+                    r.closed = true;
+                    tag = '';
+                    break;
+                }
+                tag = '';
+                continue;
+            }
+            if (tag.length < 80 && c !== '\n') { tag += c.toLowerCase(); continue; }
+            tag = '';
+        }
+        if (r.chars != null && /[\p{L}\p{N}]/u.test(c)) r.chars++;
+    }
+    if (tag) r.tag = tag;
+    else delete r.tag;
+}
+
 export function collect(data, r, elapsed) {
     const u = data?.usage ?? data?.response?.usage ?? data?.interaction?.usage;
     const n = count(u?.completion_tokens_details?.reasoning_tokens, u?.output_tokens_details?.reasoning_tokens,
@@ -89,11 +140,32 @@ export function collect(data, r, elapsed) {
     if (total != null) r.total = total;
     const choice = data?.choices?.[0];
     const delta = choice?.delta;
+    const candidate = data?.candidates?.[0];
+    const parts = candidate?.content?.parts || [];
+    const content = delta?.content ?? choice?.message?.content ?? choice?.text ??
+        parts.filter(part => !part.thought).map(part => part.text || '').join('');
+    if (r.words > 0 || r.watch) countPreset(r, content);
+    if (r.watch && typeof content === 'string' && content.length) {
+        r.received = (r.received || 0) + content.length;
+        if (content.trim()) r.wrote = true;
+    }
+    if (delta?.tool_calls || delta?.function_call || parts.some(p => p.functionCall)) r.tools = true;
+    if (candidate?.finishReason && candidate.finishReason !== 'FINISH_REASON_UNSPECIFIED') {
+        r.finish = ({STOP:'stop', MAX_TOKENS:'length', SAFETY:'content_filter'})[candidate.finishReason] || candidate.finishReason;
+        if (!['stop','length','content_filter'].includes(r.finish)) r.error = true;
+    }
+    if (data?.promptFeedback?.blockReason) r.error = true;
+    if (r.stream && parts.some(p => p.thought && p.text)) {
+        r.reasoningAt ??= elapsed;
+        r.last = elapsed;
+    }
+    const candidates = count(data?.usageMetadata?.candidatesTokenCount, data?.usage_metadata?.candidates_token_count);
+    if (candidates != null) r.candidates = candidates;
     if (delta?.reasoning_content || delta?.reasoning || delta?.reasoning_details?.length) {
         r.reasoningAt ??= elapsed;
         r.last = elapsed;
     }
-    if (delta?.content || (r.stream && (choice?.message?.content || choice?.text))) {
+    if (delta?.content || (r.stream && content)) {
         r.first ??= elapsed;
         r.last = elapsed;
     }
@@ -139,6 +211,7 @@ export async function readUsage(response, r, elapsed) {
 }
 
 export function phase(r, done) {
+    if (r.resumeState) return r.resumeState;
     if (r.failure) return r.failure;
     if (r.error) return '接口报错';
     if (r.finish === 'length') return '达到输出上限';
@@ -155,11 +228,11 @@ export function compare(r, done) {
     if (r.thoughts == null) {
         if (!done) return '等待用量回传';
         if (r.failure || r.error) return '统计不可用';
-        return r.stream && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
+        return r.stream && !r.vertex && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
     }
     if (!done) return '接口已回传用量';
-    if (r.failure || r.error || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';
-    if (!r.target) return '未设软目标';
+    if (r.resumeState || r.failure || r.error || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';
+    if (r.target == null) return '未设软目标';
     const difference = r.thoughts - r.target;
     if (difference === 0) return '恰好达到目标';
     return difference > 0 ? '超出 ' + difference + ' tokens' : '低于目标 ' + (-difference) + ' tokens';
