@@ -1,9 +1,9 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate } from './core.js?v=1.4.0';
-import { mountFloating } from './floating.js?v=1.4.0';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats } from './core.js?v=1.5.0';
+import { mountFloating } from './floating.js?v=1.5.0';
 
-import { snapshot, historyPanel } from './history.js?v=1.4.0';
-import { stallGuard } from './resume.js?v=1.4.0';
+import { snapshot, historyPanel } from './history.js?v=1.5.0';
+import { stallGuard } from './resume.js?v=1.5.0';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -21,7 +21,11 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=1.4.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=1.5.0', import.meta.url).href}">
+<div class="live-pill" hidden aria-hidden="true">
+ <div><b data-live-label></b><span data-live-time></span></div>
+ <span data-live-detail></span>
+</div>
 <button class="ball puppy-art" type="button" aria-label="Puppy ThinkLess，点开面板，拖动可移动" title="Puppy ThinkLess · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
  <img alt="" src="${puppy}" draggable="false"><i></i>
 </button>
@@ -78,13 +82,15 @@ panel.innerHTML = `
     </div>
     <div class="puppy-art" aria-hidden="true"><img alt="" src="${puppy}" draggable="false"><i></i></div>
    </div>
+   <label class="switch">悬浮球实时胶囊<input type="checkbox" role="switch" data-live-toggle></label>
+   <small>开启用量统计后，生成时展开，结束 5 秒后收起。≈ 表示估算。</small>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
    <small>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v1.4.0</small>
+   <small>OpenAI 兼容 / Vertex AI · v1.5.0</small>
   </details>
  </main>
  <section data-archive hidden>
@@ -122,6 +128,7 @@ function reset() {
     clearInterval(timer);
     const off = s.mode === 'off' || !s.monitor;
     ui.state(off ? 'off' : 'idle');
+    ui.live(null);
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
     for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
     for (const k of ['result','extra','status','preset','estimate']) $p('[data-'+k+']').textContent = '';
@@ -164,6 +171,7 @@ const seconds = value => value == null ? '—' : value.toFixed(1) + ' 秒';
 function draw(r, now, done) {
     const warn = r.failure || r.error || r.unconfirmed || ['length','content_filter'].includes(r.finish);
     ui.state(warn ? 'warn' : !done ? 'busy' : r.target != null && r.thoughts > r.target ? 'over' : 'done');
+    ui.live(liveStats(r, now, done), done);
     $p('[data-phase]').textContent = phase(r, done);
     const estimate = fragmentEstimate(r);
     $p('[data-stats]').textContent = estimate != null ? '≈ ' + estimate : r.thoughts ?? (done ? '—' : '…');
@@ -208,6 +216,7 @@ window.fetch = function(input, init) {
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
+                        outputUnits: 0,
                         words: sent && s.preserve ? s.words : 0, target: sent ? s.budget : null };
                     check = guard.arm(r, d, init.signal);
                 }

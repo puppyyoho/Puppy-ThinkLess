@@ -6,6 +6,11 @@ export function mountFloating(host, root) {
     const pin = find('[data-pin]');
     const size = find('#pt-size');
     const sizeLabel = find('output[for="pt-size"]');
+    const pill = find('.live-pill');
+    const liveToggle = find('[data-live-toggle]');
+    const liveLabel = find('[data-live-label]');
+    const liveTime = find('[data-live-time]');
+    const liveDetail = find('[data-live-detail]');
     const key = 'puppyThinkLess.launcher.v1';
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
     let prefs = {};
@@ -29,6 +34,14 @@ export function mountFloating(host, root) {
     const container = document.querySelector('#extensions_settings2') || document.querySelector('#extensions_settings');
     container?.append(menu);
     const vv = window.visualViewport;
+    liveToggle.checked = prefs.live !== false;
+    let stats = null;
+    let hideTimer;
+    liveToggle.onchange = () => {
+        prefs.live = liveToggle.checked;
+        save();
+        place();
+    };
     let drag = null;
     if (Number.isFinite(prefs.size)) size.value = String(prefs.size);
     function applySize() {
@@ -66,8 +79,35 @@ export function mountFloating(host, root) {
         ball.style.top = Math.round(top) + 'px';
         return {x,y,w,h,left,top};
     }
+    function placePill({x,y,w,h,left,top}) {
+        pill.hidden = !liveToggle.checked || ball.hidden || !card.hidden;
+        const open = !!stats && !pill.hidden;
+        pill.classList.toggle('open', open);
+        if (!open) {
+            delete host.dataset.live;
+            return;
+        }
+        host.dataset.live = stats.tone;
+        const diameter = prefs.size;
+        const span = 118;
+        const overlap = Math.min(20, Math.round(diameter / 2));
+        const right = x + w - left - diameter;
+        const toLeft = left - x > right;
+        const stacked = Math.max(left - x, right) < span;
+        const center = top + diameter / 2;
+        const px = stacked ? clamp(left + diameter / 2 - span / 2, x, x + w - span)
+            : toLeft ? left - span : left + diameter - overlap;
+        const py = stacked ? (center > y + h / 2 ? top - 46 : top + diameter + 6) : center - 20;
+        pill.dataset.side = stacked ? 'stack' : toLeft ? 'left' : 'right';
+        pill.style.setProperty('--overlap', overlap + 'px');
+        pill.style.width = Math.min(w, span + (stacked ? 0 : overlap)) + 'px';
+        pill.style.left = Math.round(px) + 'px';
+        pill.style.top = Math.round(clamp(py, y, y + h - 40)) + 'px';
+    }
     function place() {
-        const {x,y,w,h,left,top} = placeBall();
+        const position = placeBall();
+        placePill(position);
+        const {x,y,w,h,left,top} = position;
         if (card.hidden) return;
         const width = Math.min(w, 362);
         const right = left + ball.offsetWidth + 10;
@@ -150,7 +190,7 @@ export function mountFloating(host, root) {
     };
     launch.onclick = () => toggle(true);
     reset.onclick = () => {
-        prefs = {size: prefs.size};
+        prefs = {size: prefs.size, live: liveToggle.checked};
         visible.checked = true;
         ball.hidden = false;
         toggle(false);
@@ -178,6 +218,22 @@ export function mountFloating(host, root) {
     document.body.append(host);
     place();
     return {
+        live(next, done = false) {
+            clearTimeout(hideTimer);
+            const previous = stats;
+            stats = next;
+            if (next) {
+                if (previous?.label !== next.label) liveLabel.textContent = next.label;
+                if (previous?.time !== next.time) liveTime.textContent = next.time;
+                if (previous?.detail !== next.detail) liveDetail.textContent = next.detail;
+            }
+            if (previous?.tone !== next?.tone) placePill(placeBall());
+            if (done) hideTimer = setTimeout(() => {
+                stats = null;
+                pill.classList.remove('open');
+                delete host.dataset.live;
+            }, 5000);
+        },
         state(value) {
             if (host.dataset.state !== value) host.dataset.state = value;
         },

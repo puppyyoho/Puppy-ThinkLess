@@ -136,11 +136,15 @@ function collectUsage(data, r) {
 
 // Rough length of returned fragments only. Never infer hidden usage from time,
 // total output, signatures, or the visible preset. No text leaves the browser.
-function measureFragment(r, text) {
-    if (typeof text !== 'string' || !text || r.thoughts != null) return;
+function textUnits(text) {
     let units = 0;
     for (const c of text) units += c.codePointAt(0) < 128 ? 1 : 4;
-    r.fragmentUnits = (r.fragmentUnits || 0) + units;
+    return units;
+}
+
+function measureFragment(r, text) {
+    if (typeof text !== 'string' || !text || r.thoughts != null) return;
+    r.fragmentUnits = (r.fragmentUnits || 0) + textUnits(text);
 }
 
 function collectFragments(r, msg, parts, elapsed) {
@@ -205,6 +209,7 @@ export function collect(data, r, elapsed) {
     const content = delta?.content ?? choice?.message?.content ?? choice?.text ??
         parts.filter(part => !part.thought).map(part => part.text || '').join('');
     if (r.words > 0 || r.watch) countPreset(r, content);
+    if (r.outputUnits != null && typeof content === 'string' && content) r.outputUnits += textUnits(content);
     if (r.watch && typeof content === 'string' && content.length) {
         r.received = (r.received || 0) + content.length;
         if (content.trim()) r.wrote = true;
@@ -272,6 +277,51 @@ export function phase(r, done) {
     if (r.first != null) return '正在输出正文';
     if (r.reasoningAt != null) return '收到推理片段';
     return r.stream ? '等待正文首字' : '等待完整回复';
+}
+
+function shortTime(seconds, precise = false) {
+    if (seconds == null) return '—';
+    if (seconds >= 1000) return Math.floor(seconds / 60) + 'm';
+    if (!precise && seconds > 0 && seconds < 1) return '<1s';
+    return (precise && seconds < 100 ? seconds.toFixed(1) : Math.round(seconds)) + 's';
+}
+
+function shortTokens(exact, estimate) {
+    const n = exact ?? estimate;
+    if (n == null) return '—';
+    const value = n >= 1000000 ? +(n / 1000000).toFixed(1) + 'm'
+        : n >= 1000 ? +(n / 1000).toFixed(1) + 'k' : String(n);
+    return (exact == null ? '≈' : '') + value + ' T';
+}
+
+export function liveStats(r, now, done) {
+    const writing = r.first != null;
+    const thinking = !writing && r.reasoningAt != null;
+    const gap = now - (r.last ?? now);
+    const first = '首字 ' + shortTime(r.first);
+    const output = shortTokens(done ? r.total ?? r.candidates : undefined,
+        r.outputUnits > 0 ? Math.ceil(r.outputUnits / 4) : undefined);
+    const reason = '推理 ' + shortTokens(r.thoughts, fragmentEstimate(r));
+    let label = writing ? '输出中' : thinking ? '思考中' : '等待中';
+    let tone = writing ? 'writing' : thinking ? 'thinking' : 'waiting';
+    let detail = thinking ? reason : writing ? first + ' · ' + output : first;
+    if (r.resumeState) {
+        label = r.resumeState.includes('准备') ? '待续写' : r.resumeState.includes('尝试') ? '尝试续写' : '未续写';
+        tone = 'paused';
+    } else if (done || r.error || r.failure || r.finish) {
+        const issue = r.failure === '已停止' ? '已停止' : r.failure || r.error ? '出错了'
+            : r.finish === 'length' ? '到上限' : r.finish === 'content_filter' ? '已过滤'
+            : r.unconfirmed ? '流中断' : null;
+        label = issue ?? (done ? '已完成' : '收尾中');
+        tone = issue ? 'paused' : done ? 'complete' : 'writing';
+        if (!writing && output !== '—') detail = '输出 ' + output;
+    } else if (r.stream && gap >= 5 && !r.tools) {
+        label = '已停顿';
+        tone = 'paused';
+        detail = thinking ? reason : '输出 ' + output;
+        now = gap;
+    }
+    return {label, time: shortTime(now, true), detail, tone};
 }
 
 export function compare(r, done) {
