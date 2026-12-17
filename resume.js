@@ -67,7 +67,7 @@ export function stallGuard(context, enabled, doc = document) {
         };
         r.watch = true;
         return function check(seconds) {
-            if (!r.wrote || r.malformed || (r.chars != null && (!r.closed || r.chars < r.words)) || r.resumeState || r.finish || r.error || r.tools || signal.aborted ||
+            if (!r.wrote || r.ambiguous || r.malformed || (r.chars != null && (!r.closed || r.chars < r.words)) || r.resumeState || r.finish || r.error || r.tools || signal.aborted ||
                 r.last == null || seconds - r.last < 10 || ticket || revision !== startRev) return;
             const now = context();
             const msg = now.chat?.at(-1);
@@ -75,7 +75,7 @@ export function stallGuard(context, enabled, doc = document) {
                 proc.messageId !== now.chat.length - 1 || !msg || msg.is_user || msg.is_system ||
                 !msg.mes?.trim() || msg.mes.trim() === '...' || proc.toolCalls?.length ||
                 proc.result?.length !== r.received || !ready()) return;
-            if (r.closed && !proc.result.split(/<\/story-record>/i).at(-1)?.trim()) return;
+            if (r.closed && !r.afterPreset) return;
             const swipe = msg.swipe_id;
             const task = {r};
             r.handover = new Promise(resolve => { task.resolve = resolve; });

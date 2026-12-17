@@ -1,4 +1,4 @@
-import { mountSayings } from './sayings.js?v=2.0.0-beta.1';
+import { mountSayings } from './sayings.js?v=2.0.0-beta.2';
 
 // Position and size are local to this browser.
 export function mountFloating(host, root) {

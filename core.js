@@ -1,7 +1,7 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
-    transport: 'standard', tagName: 'story-record',
+    transport: 'standard', tagMode: 'auto', tagName: 'story-record',
 };
 
 export function modelFamily(model) {
@@ -25,9 +25,52 @@ export function normalize(old = {}) {
     s.budget = Math.max(0, Math.min(8192, Math.round(Number(s.budget) || 0)));
     s.words = Math.max(0, Math.min(20000, Math.round(Number(s.words) || 0)));
     s.tagName = /^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u.test(String(s.tagName || '')) ? s.tagName : defaults.tagName;
+    // Keep custom choices made in beta.1, which did not have a mode switch.
+    if (!['auto','manual'].includes(old.tagMode)) {
+        s.tagMode = s.tagName === defaults.tagName ? 'auto' : 'manual';
+    }
     if (!['standard','google'].includes(s.transport)) s.transport = 'standard';
     if (!['low','soft','prompt','direct','off'].includes(s.mode)) s.mode = 'low';
     return s;
+}
+
+// Only output-oriented system/developer markup is useful here. Never mine
+// user turns, assistant history, hidden reasoning or tool payloads for tags.
+const recognizable = /^(?:story[-_]?(?:record|analysis)|(?:plot|scene|character|narrative)[-_]?analysis|creative?[-_]?record|创作记录|剧情分析|剧情推演|情节分析|故事记录|创作分析|角色分析)$/i;
+const reserved = /^(?:story|main|body|text|content|response|reply|answer|final|output|narrative|message|正文|文本|回复|故事|剧情|对话|内容|世界书|人物设定|状态栏|html|head|title|script|style|div|section|span|details|summary|p|hr|br|b|i|em|strong|ul|ol|li|h[1-6]|table|tr|td|code|pre|system|user|assistant|example|context|history|worldinfo|character|rules|instructions?|format|template|status|memory)$/i;
+const description = /创作记录|创作分析|剧情分析|剧情推演|故事记录|情节分析|角色分析|创作思路|剧情构思|思维链|可见分析|写作思路|story record|plot analysis/i;
+
+function* presetTexts(messages) {
+    for (const m of Array.isArray(messages) ? messages : []) {
+        if (!['system','developer'].includes(m?.role)) continue;
+        if (typeof m.content === 'string') yield m.content;
+        else if (Array.isArray(m.content)) {
+            for (const p of m.content) if (typeof p?.text === 'string') yield p.text;
+        }
+    }
+}
+
+export function tagCandidates(messages) {
+    const found = new Map();
+    for (const text of presetTexts(messages)) {
+        for (const match of text.matchAll(/<([\p{L}][\p{L}\p{N}_.:-]{0,47})(?:\s+[^<>\n]{0,160})?>/gu)) {
+            const name = match[1], id = name.toLowerCase();
+            if (reserved.test(id) || found.has(id) || match[0].endsWith('/>')) continue;
+            const end = match.index + match[0].length;
+            const before = text.slice(Math.max(0,match.index-36),match.index).split(/[<>。；\n]/).pop();
+            const after = text.slice(end,end+36).split(/[<>。；\n]/)[0];
+            if (/(?:不要|禁止|不得|无需|避免|不要使用|不可|do not|never)\s*(?:使用|输出|添加|生成|显示)?\s*$/i.test(before)) continue;
+            if (/(?:正文|主文|最终回复|故事内容|故事正文)\s*[:：]?\s*$/.test(before) || /^\s*(?:正文|主文|故事内容)/.test(after)) continue;
+            const contextual = description.test(before.split(/[，,]/).pop()) || description.test(after.split(/[，,]/)[0]);
+            if (recognizable.test(id) || contextual ||
+                /^(?:analysis|plan|planning|thinking|think|cot|outline|思维链|思考|构思)$/i.test(id) &&
+                /(?:输出|格式|标签|写入|展示|可见|包裹|output|format|write)/i.test(before + after)) {
+                found.set(id,name);
+                if (found.size >= 16) return [...found.values()];
+            }
+        }
+    }
+    return [...found.values()];
 }
 
 // Only raise an existing target for an explicit minimum on the same line
@@ -35,13 +78,13 @@ export function normalize(old = {}) {
 export function withPresetMinimum(s, messages) {
     if (!s.preserve || !s.words || !Array.isArray(messages)) return s;
     let words = s.words;
-    const tag = '<' + (s.tagName || defaults.tagName).toLowerCase() + '>';
-    for (const m of messages) {
-        if (!['system','developer'].includes(m?.role) || typeof m.content !== 'string') continue;
-        for (const line of m.content.split(/[\n。；;]/)) {
+    const names = s.tagMode === 'auto' ? tagCandidates(messages) : [s.tagName || defaults.tagName];
+    const tags = names.map(name => '<' + name.toLowerCase() + '>');
+    for (const body of presetTexts(messages)) {
+        for (const line of body.split(/[\n。；;]/)) {
             const text = line.toLowerCase();
-            const at = text.indexOf(tag);
-            const start = at >= 0 ? at + tag.length : text.search(/创作记录|剧情分析/);
+            const tag = tags.find(t => text.includes(t));
+            const start = tag ? text.indexOf(tag) + tag.length : text.search(description);
             if (start < 0) continue;
             const part = text.slice(start, start + 58).split(/正文|总字数|全文|全篇/)[0];
             const min = part.match(/(?:至少|不少于|不低于|最低|≥)\s*(\d{1,5})\s*(?:个)?(?:汉)?字/);
@@ -59,8 +102,9 @@ export function instruction(s) {
         ? '原生内部推理的目标是 0 tokens，尽量跳过额外推理，直接按预设开始输出。'
         : '仅对模型原生的内部推理，尽量控制在 ' + s.budget + ' tokens 以内。';
     const keep = '完整保留预设指定的可见说明、摘要与正文的标签、顺序、章节和篇幅。';
+    const example = s.tagMode === 'auto' ? '' : '（如 <' + (s.tagName || defaults.tagName) + '>）';
     const extend = s.words > 0
-        ? '若预设要求输出可见的创作记录或剧情分析（如 <' + (s.tagName || defaults.tagName) + '>），该段单独以至少 ' + s.words
+        ? '若预设要求输出可见的创作记录或剧情分析' + example + '，该段单独以至少 ' + s.words
           + ' 字为目标，预设要求更长时从其要求。按原栏目写足具体情节依据、角色动机和情节衔接，避免空泛概括或重复凑字。标签和正文不计入该段字数，不缩短正文，不新增预设未要求的栏目。'
         : '';
     return target + '此目标不限制任何可见输出。' + (s.preserve ? keep + extend
@@ -245,30 +289,42 @@ export function fragmentEstimate(r) {
 // Only count letters and digits inside the visible preset block. Carry at
 // most a short partial tag across SSE boundaries, never retain message text.
 function countPreset(r, text) {
-    if (typeof text !== 'string' || !text || r.closed) return;
+    if (typeof text !== 'string' || !text || r.ambiguous) return;
     let tag = r.tag || '';
-    const name = (r.tagName || defaults.tagName).toLowerCase();
+    const auto = r.tagMode === 'auto';
+    const options = r.tagOptions || [];
     for (const c of text) {
         if (c === '<') { tag = '<'; continue; }
         if (tag) {
             if (c === '>') {
-                const tagName = tag.trim().split(/\s+/, 1)[0];
-                if (tagName === '<' + name && !tag.endsWith('/')) {
-                    if (r.chars != null) r.malformed = true;
-                    r.chars ??= 0;
-                }
-                if (tagName === '</' + name && r.chars != null) {
+                const name = tag.trim().split(/\s+/, 1)[0].slice(1);
+                const selected = auto ? (options.length ? options.find(k => k.toLowerCase() === name)
+                    : recognizable.test(name) && name) : (r.tagName || defaults.tagName);
+                if (r.matchedTag && name === '/' + r.matchedTag.toLowerCase() && r.chars != null) {
                     r.closed = true;
-                    tag = '';
-                    break;
+                } else if (selected && name === selected.toLowerCase() && !tag.endsWith('/')) {
+                    if (r.matchedTag && name !== r.matchedTag.toLowerCase()) {
+                        r.ambiguous = true;
+                        r.matches = [r.matchedTag, selected];
+                        delete r.chars;
+                        r.closed = false;
+                        tag = '';
+                        break;
+                    }
+                    if (!r.closed) {
+                        if (r.chars != null) r.malformed = true;
+                        r.matchedTag = selected;
+                        r.chars ??= 0;
+                    }
                 }
                 tag = '';
                 continue;
             }
-            if (tag.length < 80 && c !== '\n') { tag += c.toLowerCase(); continue; }
+            if (tag.length < 220 && c !== '\n') { tag += c.toLowerCase(); continue; }
             tag = '';
         }
-        if (r.chars != null && /[\p{L}\p{N}]/u.test(c)) r.chars++;
+        if (r.closed && c.trim()) r.afterPreset = true;
+        if (!r.closed && r.chars != null && /[\p{L}\p{N}]/u.test(c)) r.chars++;
     }
     if (tag) r.tag = tag;
     else delete r.tag;

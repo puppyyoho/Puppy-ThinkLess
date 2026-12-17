@@ -203,12 +203,18 @@
 :host [data-choice][aria-pressed=true] { background: #ffedf1; color: var(--rose); border-color: #edabc0; }
 :host [data-choice][aria-pressed=true] svg { visibility: visible; }
 :host [data-choice]:hover, :host [data-page]:enabled:hover { color: var(--rose); }
-:host .tag-edit { display: inline-flex; align-items: center; position: relative; color: var(--rose); max-width: 60%; }
-:host .tag-edit svg { position: absolute; right: 8px; pointer-events: none; }
-:host #pt-tag { width: 118px; max-width: 100%; background: #fcf0f2; border-radius: 8px; color: #8f4059; font: 550 13px/20px "Segoe UI", "Microsoft YaHei", sans-serif; padding: 4px 23px 4px 7px; text-align: center; text-overflow: ellipsis; }
-:host .tag-edit:focus-within { width: 60%; }
-:host #pt-tag:focus { width: 100%; text-overflow: clip; }
-:host #pt-tag-help { color: var(--rose); }
+:host [data-page=tagMode] { min-height: 36px; font-size: 13px; font-weight: 500; }
+:host [data-page=tagMode] span { max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:host .manual-tag { margin: 8px 0 18px; padding: 12px; border: 1px solid #efdfde; border-radius: 14px; background: #fbf6f3; }
+:host .manual-tag.selected { border-color: #edabc0; background: #ffedf1; }
+:host .manual-tag .line { margin: 8px 0; }
+:host #pt-tag { flex: 1; min-width: 0; background: #fff; border: 1px solid #efdbe1; padding: 7px 9px; font-size: 13px; border-radius: 9px; color: var(--ink); }
+:host [data-use-tag] { background: var(--rose); color: white; border-radius: 9px; padding: 7px 13px; font-size: 13px; }
+:host [data-candidates] { display: flex; flex-wrap: wrap; gap: 7px; font-size: 12px; margin: 9px 0; color: var(--muted); }
+:host [data-candidates] button { color: var(--rose); padding: 7px 10px; background: #ffedf1; border-radius: 9px; overflow-wrap: anywhere; max-width: 100%; }
+:host [data-candidates] button[aria-pressed=true] { background: var(--rose); color: white; }
+:host [data-sent] { margin-top: 5px; color: var(--rose); }
+:host [data-tag-settings] h3 { font-size: 13px; }
 :host [data-route-note] { margin-top: 7px; }
 :host [data-budget] .line { margin-bottom: 5px; }
 :host .diagnostics { width: 100%; color: #724958; padding: 12px 0 8px; font-weight: 600; font-size: 13px; }

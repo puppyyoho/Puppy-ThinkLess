@@ -78,6 +78,7 @@ export function presetCheck(r, done) {
     const measured = r.chars == null ? '' : r.chars + goal + ' 字 · ';
     const issue = r.finish === 'length' ? '触及输出上限，可能截断'
         : r.error || r.failure || r.unconfirmed || r.resumeState || r.finish === 'content_filter' ? '回复未确认完整'
+        : r.ambiguous ? '匹配多个标签，请手动指定'
         : r.malformed ? '标签嵌套异常'
         : r.chars == null ? (done ? '未识别指定标签，无法核对' : '等待指定标签')
         : !r.closed ? (done ? '缺少闭合标签' : '写入中')

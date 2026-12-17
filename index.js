@@ -1,10 +1,10 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum } from './core.js?v=2.0.0-beta.1';
-import { scan, mountTimings, observeDisplay, presetCheck, routes } from './insights.js?v=2.0.0-beta.1';
-import { mountFloating } from './floating.js?v=2.0.0-beta.1';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates } from './core.js?v=2.0.0-beta.2';
+import { scan, mountTimings, observeDisplay, presetCheck, routes } from './insights.js?v=2.0.0-beta.2';
+import { mountFloating } from './floating.js?v=2.0.0-beta.2';
 
-import { snapshot, historyPanel } from './history.js?v=2.0.0-beta.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.0.0-beta.1';
+import { snapshot, historyPanel } from './history.js?v=2.0.0-beta.2';
+import { stallGuard, trackOutput } from './resume.js?v=2.0.0-beta.2';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLessBeta2';
@@ -29,7 +29,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.0.0-beta.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.0.0-beta.2', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -70,11 +70,7 @@ panel.innerHTML = `
     <input id="pt-words" type="number" inputmode="numeric" min="0" max="20000" step="1" data-k="words">
    </div>
    <div data-tag>
-    <div class="line length"><label for="pt-tag">核对标签</label>
-     <label class="tag-edit"><input id="pt-tag" data-k="tagName" maxlength="50" autocomplete="off" spellcheck="false" aria-describedby="pt-tag-help">
-      ${icon('<path d="m5 15 12-12 4 4-12 12-6 2Z M14 6l4 4"/>',13)}</label>
-    </div>
-    <small id="pt-tag-help" hidden>填写标签名，如 story-record。保留上次有效设置。</small>
+    <button type="button" data-page="tagMode">标签识别<span></span>${chevron}</button>
     <small data-protect-note></small>
    </div>
   </div>
@@ -97,7 +93,7 @@ panel.innerHTML = `
    <h3>预设冲突提示</h3>
    <div data-scan></div>
    <small>仅检查当前请求的系统和开发者指令。命中措辞不代表一定冲突，原文保留。</small>
-   <h3>本次耗时</h3><div data-timing></div>
+   <h3>本次耗时</h3><small data-sent></small><div data-timing></div>
    <small>从发出请求开始计时。首个数据块可能是心跳，酒馆显示以关联的正文区域首次更新估计。无法测量时显示 —。</small>
   </section>
   <label class="switch resume">正文停顿 10 秒自动续写<input type="checkbox" role="switch" data-k="resume"></label>
@@ -136,12 +132,25 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.0.0-beta.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.0.0-beta.2</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
   <div class="picker-head"><button type="button" data-return>‹ 返回</button><h3 id="pt-page-name"></h3></div>
   <div data-choices></div>
+  <div data-tag-settings hidden>
+   <div class="manual-tag">
+    <label for="pt-tag">手动指定</label>
+    <div class="line">
+     <input id="pt-tag" maxlength="50" placeholder="例：story-record" autocomplete="off" spellcheck="false" aria-describedby="pt-tag-help">
+     <button type="button" data-use-tag>使用</button>
+    </div>
+    <small id="pt-tag-help">填写标签名，或直接粘贴开始标签。</small>
+   </div>
+   <h3>本次候选</h3>
+   <div data-candidates></div>
+   <small>点选候选即手动指定，从下一次生成起生效。切换预设后仍保留，直到改回自动识别。</small>
+  </div>
  </section>
  <section data-archive hidden>
   <div class="line"><button data-back>‹ 返回</button><h3>生成记录</h3><button data-clear>清空记录</button></div>
@@ -162,7 +171,16 @@ let displayed;
 const saveRow = historyPanel(panel, deleted => {
     if (displayed && (deleted == null || deleted === displayed)) reset();
 });
+let options = [];
+let recognized = '';
+let tagStatus = '待识别';
+function showTag() {
+    const el = $p('[data-page=tagMode] span');
+    const text = s.tagMode === 'manual' ? '手动 · ' + s.tagName : '自动 · ' + (recognized || tagStatus);
+    if (el.textContent !== text) el.textContent = el.title = text;
+}
 function sync() {
+    showTag();
     const vertex = SillyTavern.getContext().chatCompletionSettings?.chat_completion_source === 'vertexai';
     const budget = ['soft','prompt'].includes(s.mode);
     $p('[data-page=mode] span').textContent = modes.find(([k])=>k===s.mode)[1];
@@ -193,7 +211,9 @@ function sync() {
 }
 let generation = 0;
 let timer;
+let active = false;
 function reset() {
+    active = false;
     displayed = null;
     generation++;
     clearInterval(timer);
@@ -201,6 +221,7 @@ function reset() {
     ui.state(off ? 'off' : 'idle');
     ui.live(null);
     timings(null);
+    $p('[data-sent]').textContent = '';
     $p('[data-scan]').textContent = '等待下一次匹配的请求';
     $p('[data-review]').textContent = '查看 ›';
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
@@ -215,21 +236,17 @@ function changed() {
     guard.cancel();
     if (!s.monitor) { s.usage = false; s.resume = false; }
     sync();
-    reset();
+    if (active && s.monitor && s.mode !== 'off') {
+        $p('[data-route-note]').textContent = '更改从下一次请求生效，统计仍显示当前回复。';
+    } else reset();
     ctx.saveSettingsDebounced();
 }
 panel.addEventListener('change', e => {
     const field = e.target;
     const k = field.dataset.k;
     if (!Object.hasOwn(defaults, k)) return;
-    if (k === 'tagName') {
-        const tag = field.value.trim().replace(/^<([^<>]+)>$/, '$1');
-        const valid = !!tag && normalize({tagName:tag}).tagName === tag;
-        $p('#pt-tag-help').hidden = valid;
-        if (!valid) { field.value = s.tagName; return; }
-        s.tagName = tag;
-    } else s[k] = field.type === 'checkbox' ? field.checked : field.value.trim();
-    if (['budget','words','tagName'].includes(k)) Object.assign(s, normalize(s));
+    s[k] = field.type === 'checkbox' ? field.checked : field.value.trim();
+    if (['budget','words'].includes(k)) Object.assign(s, normalize(s));
     changed();
 });
 const picker = $p('[data-picker]');
@@ -242,12 +259,56 @@ function returnToMain() {
     opener?.focus({preventScroll:true});
 }
 $p('[data-return]').onclick = returnToMain;
+function chooseTag(tag) {
+    s.tagMode = tag ? 'manual' : 'auto';
+    if (tag) s.tagName = tag;
+    recognized = '';
+    tagStatus = '待识别';
+    if (active) $p('[data-route-note]').textContent = '更改从下一次请求生效，统计仍显示当前回复。';
+    showTag();
+    ctx.saveSettingsDebounced();
+    returnToMain();
+}
+function renderCandidates() {
+    const list = $p('[data-candidates]');
+    list.replaceChildren();
+    if (!options.length) list.textContent = '暂无候选，生成一条后再查看。';
+    for (const option of options) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.textContent = option;
+        btn.setAttribute('aria-pressed', String(s.tagMode === 'manual' && s.tagName.toLowerCase() === option.toLowerCase()));
+        btn.onclick = () => chooseTag(option);
+        list.append(btn);
+    }
+}
+const tagInput = $p('#pt-tag');
+$p('[data-use-tag]').onclick = () => {
+    const tag = tagInput.value.trim().replace(/^<([^<>]+)>$/, '$1').trim();
+    if (!tag || normalize({tagName:tag}).tagName !== tag) {
+        $p('#pt-tag-help').textContent = '请输入有效标签名，最多 48 字，不含空格或属性。';
+        tagInput.focus();
+        return;
+    }
+    chooseTag(tag);
+};
+tagInput.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $p('[data-use-tag]').click(); }
+});
 for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
     opener = row;
     previousScroll = card.scrollTop;
     const field = row.dataset.page;
-    const entries = field === 'mode' ? modes : transports;
-    $p('#pt-page-name').textContent = field === 'mode' ? '原生思考' : '参数模式';
+    const tags = field === 'tagMode';
+    const entries = tags ? [['auto','自动识别','跟随当前预设，用回复中的可见标签核对。']] : field === 'mode' ? modes : transports;
+    $p('#pt-page-name').textContent = tags ? '标签识别' : field === 'mode' ? '原生思考' : '参数模式';
+    $p('[data-tag-settings]').hidden = !tags;
+    if (tags) {
+        tagInput.value = s.tagMode === 'manual' ? s.tagName : recognized || (options.length === 1 ? options[0] : '');
+        $p('#pt-tag-help').textContent = '填写标签名，或直接粘贴开始标签。';
+        $p('.manual-tag').classList.toggle('selected', s.tagMode === 'manual');
+        renderCandidates();
+    }
     const list = $p('[data-choices]');
     list.replaceChildren();
     for (const [value,name,description] of entries) {
@@ -257,6 +318,7 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
         button.setAttribute('aria-pressed', String(s[field] === value));
         button.innerHTML = `<div><b>${name}</b><small>${description}</small></div>${icon('<path d="m5 12 4 4L19 6"/>',20)}`;
         button.onclick = () => {
+            if (tags) return chooseTag(null);
             if (s[field] !== value) { s[field] = value; changed(); }
             returnToMain();
         };
@@ -273,10 +335,25 @@ for (const btn of panel.querySelectorAll('[data-n]')) btn.addEventListener('clic
 sync();
 reset();
 if (ctx.eventTypes.CHATCOMPLETION_SOURCE_CHANGED) ctx.eventSource.on(ctx.eventTypes.CHATCOMPLETION_SOURCE_CHANGED, sync);
+for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']) {
+    if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => {
+        options = [];
+        recognized = '';
+        tagStatus = '待识别';
+        showTag();
+        if (!picker.hidden) renderCandidates();
+    });
+}
 
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     if (s.mode === 'off' || !matches(data, s)) return;
+    sync();
     reset();
+    options = tagCandidates(data.messages);
+    recognized = '';
+    tagStatus = options.length > 1 ? options.length + ' 个候选' : options.length ? '待确认 ' + options[0] : '待识别';
+    showTag();
+    if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
     const review = scan(data.messages);
     $p('[data-scan]').textContent = review;
     $p('[data-review]').textContent = review.includes('×') ? '有提示 ›' : '查看 ›';
@@ -286,6 +363,18 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
 
 const seconds = value => value == null ? '—' : value.toFixed(1) + ' 秒';
 function draw(r, now, done) {
+    if (r.protect && r.tagMode === 'auto') {
+        const next = r.ambiguous ? '' : r.matchedTag || '';
+        if ((r.ambiguous && tagStatus !== '多个匹配') || next !== recognized || done) {
+            recognized = next;
+            tagStatus = r.ambiguous ? '多个匹配' : done ? '未识别' : '待识别';
+            if (!r.tagOptions.length && (r.ambiguous || next)) {
+                options = r.matches || [next];
+                if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
+            }
+            showTag();
+        }
+    }
     timings(r);
     const warn = r.failure || r.error || r.unconfirmed || ['length','content_filter'].includes(r.finish);
     ui.state(warn ? 'warn' : !done ? 'busy' : r.target != null && r.thoughts > r.target ? 'over' : 'done');
@@ -334,6 +423,7 @@ window.fetch = function(input, init) {
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
                         outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
+                        tagMode:s.tagMode, tagOptions:tagCandidates(d.messages),
                         words: s.preserve ? effective.words : 0, target: sent && s.mode !== 'direct' ? s.budget : null };
                     if (hint && !sent) r.route = 'skip';
                     if (r.route === 'skip') $p('[data-status]').textContent += ' · ' + routes.skip;
@@ -346,6 +436,10 @@ window.fetch = function(input, init) {
     const request = previous.apply(this, arguments);
     if (!r) return request;
     const id = ++generation;
+    active = true;
+    const modeName = modes.find(([k])=>k===r.mode)?.[1];
+    $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
+        + ' · ' + routes[r.route] + (r.stream ? ' · 流式' : ' · 非流式');
     const start = performance.now();
     const elapsed = () => (performance.now() - start) / 1000;
     let finishDisplay;
@@ -372,6 +466,7 @@ window.fetch = function(input, init) {
         const displayDone = finishDisplay?.();
         if (r.handover) await r.handover;
         if (id === generation) {
+            active = false;
             displayed = r.id;
             draw(r, duration, true);
         }

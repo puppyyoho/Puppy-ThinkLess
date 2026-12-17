@@ -1,5 +1,5 @@
-import { phase, fragmentEstimate } from './core.js?v=2.0.0-beta.1';
-import { renderComparison, routes, modes as names, time as measured } from './insights.js?v=2.0.0-beta.1';
+import { phase, fragmentEstimate } from './core.js?v=2.0.0-beta.2';
+import { renderComparison, routes, modes as names, time as measured } from './insights.js?v=2.0.0-beta.2';
 
 const key = 'puppyThinkLess.beta.stats.v2';
 const limit = 50;
@@ -14,7 +14,7 @@ export function snapshot(r, duration) {
         fragmentEstimate: fragmentEstimate(r),
         first: r.first, reasoningAt: r.reasoningAt, duration,
         words: r.words, chars: r.chars, closed: !!r.closed,
-        protect: !!r.protect, malformed: !!r.malformed, stream: !!r.stream, route: r.route,
+        protect: !!r.protect, malformed: !!r.malformed, ambiguous: !!r.ambiguous, stream: !!r.stream, route: r.route,
         headersAt:r.headersAt, packetAt:r.packetAt, displayAt:r.displayAt,
     };
 }
@@ -86,7 +86,7 @@ export function historyPanel(root, onDelete) {
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
             if (row.candidates != null) parts.push('候选输出 ' + row.candidates + ' tokens');
             if (row.protect) parts.push('预设 ' + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
-                (row.chars == null ? '（未识别）' : row.malformed ? '（嵌套异常）' : !row.closed ? '（未闭合）' : row.chars < row.words ? '（不足）' : '（已闭合）'));
+                (row.ambiguous ? '（多标签）' : row.chars == null ? '（未识别）' : row.malformed ? '（嵌套异常）' : !row.closed ? '（未闭合）' : row.chars < row.words ? '（不足）' : '（已闭合）'));
             extra.textContent = parts.join(' · ');
             const delivery = document.createElement('small');
             delivery.textContent = '响应头 ' + measured(row.headersAt) + ' · 首块 ' + measured(row.packetAt) + ' · 显示 ' + measured(row.displayAt);
