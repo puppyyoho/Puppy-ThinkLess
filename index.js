@@ -1,23 +1,29 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.0.1';
-import { scan, mountTimings, observeDisplay, presetCheck, routes } from './insights.js?v=2.0.1';
-import { mountFloating } from './floating.js?v=2.0.1';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.1.0-beta.1';
+import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames } from './insights.js?v=2.1.0-beta.1';
+import { mountFloating } from './floating.js?v=2.1.0-beta.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.0.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.0.1';
+import { snapshot, historyPanel } from './history.js?v=2.1.0-beta.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.1.0-beta.1';
 
 const ctx = SillyTavern.getContext();
-const key = 'puppyThinkLess';
+const key = 'puppyThinkLessBeta21';
 const s = ctx.extensionSettings[key] = normalize(ctx.extensionSettings[key] ??
-    {...ctx.extensionSettings.puppyThinkLessBeta2, resume:false});
+    {...(ctx.extensionSettings.puppyThinkLess ?? ctx.extensionSettings.puppyThinkLessBeta2), resume:false});
 const puppy = new URL('./puppy.png', import.meta.url).href;
 const icon = (paths, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${paths}</svg>`;
 const modes = [
-    ['low','轻度压制','只调低思考参数，不追加提示词。'],
+    ['low','轻度压制','请求 LOW，不设思考软目标。'],
     ['soft','加强压制','调低思考参数，再用提示词指定软目标。'],
     ['direct','直接创作','调低思考参数，提示从预设首个可见栏目开篇。'],
     ['prompt','提示词压制','只追加提示词，适合不支持调低参数的中转。'],
+    ['preset','仅护预设','沿用酒馆原有思考设置，只使用下方的篇幅保护。'],
     ['off','关闭','沿用酒馆设置，停止插件统计。'],
+];
+const protections = [
+    ['check','仅统计','只核对字数与标签，不追加篇幅要求。'],
+    ['normal','标准','提醒保留可见栏目与篇幅，识别预设的字数要求。'],
+    ['strong','加强','强调分段写全、补足细节并闭合标签。'],
 ];
 const transports = [
     ['standard','通用模式','通过 reasoning_effort 请求 LOW，适合常见的 OpenAI 兼容中转。'],
@@ -29,7 +35,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.0.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.1.0-beta.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -43,7 +49,7 @@ panel.innerHTML = `
 <section id="puppy-panel" role="dialog" aria-label="Puppy ThinkLess" hidden>
  <header>
   <div class="brand">Puppy <em>ThinkLess</em></div>
-  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.0 · Neon / Carbon</div>
+  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.1 BETA · Neon / Carbon</div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
    <button class="icon" data-pin aria-label="固定面板" title="固定面板" aria-pressed="false">${icon('<path d="m15 3 6 6-2.5 1.5-4 4-.5 4-8.5-8.5 4-.5 4-4Z M9.5 14.5 3 21"/>',17)}</button>
@@ -70,6 +76,7 @@ panel.innerHTML = `
     <input id="pt-words" type="number" inputmode="numeric" min="0" max="20000" step="1" data-k="words">
    </div>
    <div data-tag>
+    <button type="button" data-page="protection">保护强度<span></span>${chevron}</button>
     <button type="button" data-page="tagMode">标签识别<span></span>${chevron}</button>
     <small data-protect-note></small>
    </div>
@@ -132,7 +139,7 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.0.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.1.0-beta.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -185,12 +192,13 @@ function sync() {
     const budget = ['soft','prompt'].includes(s.mode);
     $p('[data-page=mode] span').textContent = modes.find(([k])=>k===s.mode)[1];
     const route = $p('[data-page=transport]');
-    route.hidden = ['off','prompt'].includes(s.mode);
+    route.hidden = ['off','prompt','preset'].includes(s.mode);
     route.disabled = vertex;
     route.querySelector('span').textContent = vertex ? 'Vertex 原生' : routes[s.transport];
     $p('[data-route-note]').textContent = [
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
-        s.mode === 'prompt' ? '仅追加篇幅和软目标提示，不注入调低参数。'
+        s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
+        : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
         : s.mode === 'off' ? '' : vertex ? '使用 Vertex 原生通道，旧版后端需要配套补丁。'
         : s.transport === 'google' ? '需中转支持 extra_body。关闭推理摘要，仍会有原生思考。' : '',
     ].filter(Boolean).join(' ');
@@ -198,7 +206,9 @@ function sync() {
     $p('[data-budget]').hidden = !budget;
     $p('[data-length]').hidden = !s.preserve;
     $p('[data-tag]').hidden = !s.preserve;
-    $p('[data-protect-note]').textContent = s.mode === 'low' ? '仅核对可见标签和字数，不追加指令。' : '若预设要求更长，优先遵循预设。';
+    $p('[data-page=protection] span').textContent = protections.find(([value]) => value === s.protection)[1];
+    $p('[data-protect-note]').textContent = s.protection === 'check' ? '仅统计，不追加篇幅要求。'
+        : s.words === 0 ? '仅保留预设原有篇幅，不追加字数。' : '按预设调整本轮目标，同名分段合计字数。';
     $p('[data-zero]').hidden = s.budget !== 0;
     $p('[data-option]').hidden = !s.monitor || s.mode === 'off' || SillyTavern.getContext().chatCompletionSettings?.chat_completion_source === 'vertexai';
     $p('.resume').hidden = !s.monitor || s.mode === 'off';
@@ -307,8 +317,9 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
     previousScroll = card.scrollTop;
     const field = row.dataset.page;
     const tags = field === 'tagMode';
-    const entries = tags ? [['auto','自动识别','跟随当前预设，用回复中的可见标签核对。']] : field === 'mode' ? modes : transports;
-    $p('#pt-page-name').textContent = tags ? '标签识别' : field === 'mode' ? '思考控制' : '参数注入方式';
+    const entries = tags ? [['auto','自动识别','跟随当前预设，用回复中的可见标签核对。']]
+        : {mode:modes,transport:transports,protection:protections}[field];
+    $p('#pt-page-name').textContent = {tagMode:'标签识别',mode:'思考控制',transport:'参数注入方式',protection:'保护强度'}[field];
     $p('[data-tag-settings]').hidden = !tags;
     if (tags) {
         tagInput.value = s.tagMode === 'manual' ? s.tagName : recognized || (options.length === 1 ? options[0] : '');
@@ -459,7 +470,7 @@ async function observeUsage(response, r, elapsed, proc, signal, id) {
     // Recount once, from the start, without duplicating partially parsed text.
     const local = {tagMode:r.tagMode, tagName:r.tagName, tagOptions:r.tagOptions};
     countPreset(local, proc.result);
-    for (const key of ['chars','closed','malformed','ambiguous','matchedTag','matches']) r[key] = local[key];
+    for (const key of ['chars','sections','closed','malformed','ambiguous','matchedTag','matches']) r[key] = local[key];
 }
 
 // Observe only matching same-origin requests. Return ST's original promise unchanged.
@@ -481,7 +492,8 @@ window.fetch = function(input, init) {
                         mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
                         outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
                         tagMode:s.tagMode, tagOptions:tagCandidates(d.messages),
-                        words: s.preserve ? effective.words : 0, target: sent && s.mode !== 'direct' ? s.budget : null };
+                        protection:s.protection, words: s.preserve ? effective.words : 0,
+                        target: sent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
                     routeLabel = routes[r.route];
                     if (r.route === 'skip' || (hint && !sent)) {
                         const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
@@ -505,7 +517,8 @@ window.fetch = function(input, init) {
     foregroundSignal = proc ? init.signal : undefined;
     const modeName = modes.find(([k])=>k===r.mode)?.[1];
     $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
-        + ' · ' + routeLabel + (r.stream ? ' · 流式' : ' · 非流式');
+        + ' · ' + routeLabel + (r.stream ? ' · 流式' : ' · 非流式')
+        + (r.protect ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '');
     const start = performance.now();
     const elapsed = () => (performance.now() - start) / 1000;
     let finishDisplay;

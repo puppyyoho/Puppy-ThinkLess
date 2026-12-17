@@ -1,7 +1,7 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
-    transport: 'standard', tagMode: 'auto', tagName: 'story-record',
+    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal',
 };
 
 export function modelFamily(model) {
@@ -30,7 +30,8 @@ export function normalize(old = {}) {
         s.tagMode = s.tagName === defaults.tagName ? 'auto' : 'manual';
     }
     if (!['standard','google'].includes(s.transport)) s.transport = 'standard';
-    if (!['low','soft','prompt','direct','off'].includes(s.mode)) s.mode = 'low';
+    if (!['low','soft','prompt','direct','preset','off'].includes(s.mode)) s.mode = 'low';
+    if (!['check','normal','strong'].includes(s.protection)) s.protection = 'normal';
     return s;
 }
 
@@ -57,7 +58,7 @@ export function tagCandidates(messages) {
             const name = match[1], id = name.toLowerCase();
             if (reserved.test(id) || found.has(id) || match[0].endsWith('/>')) continue;
             const end = match.index + match[0].length;
-            const before = text.slice(Math.max(0,match.index-36),match.index).split(/[<>。；\n]/).pop();
+            const before = text.slice(Math.max(0,match.index-36),match.index).replace(/\r?\n[ \t]*$/, ' ').split(/[<>。；\n]/).pop();
             const after = text.slice(end,end+36).split(/[<>。；\n]/)[0];
             if (/(?:不要|禁止|不得|无需|避免|不要使用|不可|do not|never)\s*(?:使用|输出|添加|生成|显示)?\s*$/i.test(before)) continue;
             if (/(?:正文|主文|最终回复|故事内容|故事正文)\s*[:：]?\s*$/.test(before) || /^\s*(?:正文|主文|故事内容)/.test(after)) continue;
@@ -73,42 +74,87 @@ export function tagCandidates(messages) {
     return [...found.values()];
 }
 
-// Only raise an existing target for an explicit minimum on the same line
-// as the visible preset section. Do not import the length of the main story.
-export function withPresetMinimum(s, messages) {
-    if (!s.preserve || !s.words || !Array.isArray(messages)) return s;
-    let words = s.words;
-    const names = s.tagMode === 'auto' ? tagCandidates(messages) : [s.tagName || defaults.tagName];
-    const tags = names.map(name => '<' + name.toLowerCase() + '>');
-    for (const body of presetTexts(messages)) {
-        for (const line of body.split(/[\n。；;]/)) {
-            const text = line.toLowerCase();
-            const tag = tags.find(t => text.includes(t));
-            const start = tag ? text.indexOf(tag) + tag.length : text.search(description);
-            if (start < 0) continue;
-            const part = text.slice(start, start + 58).split(/正文|总字数|全文|全篇/)[0];
-            const min = part.match(/(?:至少|不少于|不低于|最低|≥)\s*(\d{1,5})\s*(?:个)?(?:汉)?字/);
-            if (min) words = Math.max(words, Number(min[1]));
+// Read common Chinese word counts, including 两千五百 and 三千五.
+function wordCount(value) {
+    if (/^\d+$/.test(value)) return Number(value);
+    const digits = '零一二三四五六七八九';
+    const units = {十:10,百:100,千:1000,万:10000};
+    let sum = 0, pending = 0, last = Infinity, zero = false;
+    for (const ch of value.replaceAll('两','二').replaceAll('〇','零')) {
+        const unit = units[ch];
+        if (unit) {
+            if (unit >= last || (!pending && !(unit === 10 && !sum))) return 0;
+            sum += (pending || 1) * unit;
+            last = unit;
+            pending = 0;
+            zero = false;
+        } else {
+            if (pending) return 0;
+            pending = digits.indexOf(ch);
+            if (!pending) zero = true;
         }
     }
+    return sum + pending * (sum && !zero ? last / 10 : 1);
+}
+
+const amount = '(?:[0-9]{1,5}|[零〇一二三四五六七八九两十百千万]{1,12})';
+const wordRule = new RegExp('(?<![0-9.])(?:(至少|不少于|不低于|最少|最低|下限|≥|>=)\\s*(?:为|是|需|写满|写|[:：])?\\s*)?(' + amount +
+    ')\\s*(?:字?\\s*[-~–—至到]\\s*(' + amount + '))?\\s*(?:个)?(?:汉)?字(以上|起)?','g');
+
+// Limit each match to the nearby section. Stop at unrelated tags/headings.
+function presetBounds(text, names) {
+    const anchors = new RegExp(description.source + '|<([\\p{L}][\\p{L}\\p{N}_.:-]{0,47})(?:\\s+[^<>\\n]{0,160})?>','giu');
+    let minimum = 0, maximum = Infinity;
+    const clean = text.normalize('NFKC').replace(/\r\n?/g,'\n').replace(/(\d),(?=\d{3}(?!\d))/g,'$1').replaceAll('>=','≥');
+    for (const match of clean.matchAll(anchors)) {
+        if (match[1] && !names.has(match[1].toLowerCase())) continue;
+        const start = match.index + match[0].length;
+        const part = clean.slice(start,start+140).split(/\n\s*\n|[。;<>]|正文|主文|全文|全篇|总字数|总篇幅|整个回复|回复总|故事内容|状态栏|世界书|角色卡|每条回复/)[0]
+            .split('\n').slice(0,3).join(' ');
+        for (const rule of part.matchAll(wordRule)) {
+            if (!rule[1] && !rule[3] && !rule[4]) continue;
+            const lower = wordCount(rule[2]);
+            const upper = rule[3] ? wordCount(rule[3]) : Infinity;
+            if (!lower || lower > upper) continue;
+            minimum = Math.max(minimum, lower);
+            maximum = Math.min(maximum, upper);
+        }
+    }
+    return {minimum,maximum};
+}
+
+export function withPresetMinimum(s, messages) {
+    if (!s.preserve || !s.words || !Array.isArray(messages)) return s;
+    const tags = s.tagMode === 'auto' ? tagCandidates(messages) : [s.tagName || defaults.tagName];
+    const names = new Set(tags.map(t => t.toLowerCase()));
+    let min = 0, max = Infinity;
+    for (const body of presetTexts(messages)) {
+        const {minimum,maximum} = presetBounds(body,names);
+        min = Math.max(min,minimum);
+        max = Math.min(max,maximum);
+    }
+    // With contradictory rules, leave the preset intact and avoid adding a third number.
+    const words = min > max ? 0 : Math.min(max, Math.max(min, s.words));
     return words === s.words ? s : {...s,words};
 }
 
 export function instruction(s) {
-    if (!['soft', 'prompt', 'direct'].includes(s.mode)) return '';
-    const target = s.mode === 'direct'
-        ? '直接从预设指定的第一个可见栏目开始创作。沿用角色设定、当前情节与叙事视角，省去预设之外的寒暄、准备说明和重复规划。'
-        : Number(s.budget) === 0
-        ? '原生内部推理的目标是 0 tokens，尽量跳过额外推理，直接按预设开始输出。'
-        : '仅对模型原生的内部推理，尽量控制在 ' + s.budget + ' tokens 以内。';
-    const keep = '完整保留预设指定的可见说明、摘要与正文的标签、顺序、章节和篇幅。';
-    const example = s.tagMode === 'auto' ? '' : '（如 <' + (s.tagName || defaults.tagName) + '>）';
-    const extend = s.words > 0
-        ? '若预设要求输出可见的创作记录或剧情分析' + example + '，该段单独以至少 ' + s.words
-          + ' 字为目标，预设要求更长时从其要求。按原栏目写足具体情节依据、角色动机和情节衔接，避免空泛概括或重复凑字。标签和正文不计入该段字数，不缩短正文，不新增预设未要求的栏目。'
-        : '';
-    return target + '此目标不限制任何可见输出。' + (s.preserve ? keep + extend
-        + '保留预设指定的每一个可见栏目及其顺序，逐项写全，成对闭合标签后再进入下一段。不要以摘要取代原栏目。' : '');
+    if (s.mode === 'off') return '';
+    const lines = [];
+    if (s.mode === 'direct') lines.push('直接从预设指定的第一个可见栏目开始创作，按原顺序完成所有栏目和正文。');
+    if (s.mode === 'soft' || s.mode === 'prompt') {
+        lines.push('仅对模型后台、不写入回复的内部推理设置 ' + s.budget + ' tokens 的软目标。此目标不限制任何可见输出，包括预设要求的分析、记录和正文。');
+    }
+    if (s.preserve && s.protection !== 'check') {
+        const section = s.tagMode === 'manual' ? '<' + s.tagName + '> 中的可见创作记录' : '可见的创作记录或剧情分析';
+        const goal = s.words > 0 ? '该栏目以至少 ' + s.words + ' 字为目标，预设有更具体的范围或分段要求时遵循预设。' : '';
+        lines.push('若预设要求输出' + section + '，请保留其标签、顺序、分段和篇幅。' + goal
+            + '正文另计，保持原定长度。不要新增预设未要求的栏目。');
+        if (s.protection === 'strong') {
+            lines.push('逐项写全预设指定的可见栏目，在相应分段展开具体情节依据、角色动机和前后衔接。各段分别遵循原定要求，避免合并、用摘要替代或重复凑字。每段标签完整闭合。');
+        }
+    }
+    return lines.join('\n');
 }
 
 function parseBody(text, yaml) {
@@ -132,7 +178,7 @@ function conflicts(body) {
 
 // Classify only what ST is about to send. Never infer the upstream result.
 export function routeOf(d, s, yaml) {
-    if (s.mode === 'prompt') return 'prompt';
+    if (s.mode === 'prompt' || s.mode === 'preset') return 'prompt';
     if (d.chat_completion_source === 'vertexai') {
         return d.puppy_neon && d.puppy_neon_low && d.reasoning_effort === 'low' ? 'vertex' : 'skip';
     }
@@ -149,10 +195,10 @@ export function routeOf(d, s, yaml) {
 }
 
 export function prepare(d, s, yaml) {
-    if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct'].includes(s.mode)) return '';
+    if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct', 'preset'].includes(s.mode)) return '';
     const patch = {};
     const notes = [];
-    const low = s.mode !== 'prompt';
+    const low = s.mode !== 'prompt' && s.mode !== 'preset';
     const vertex = d.chat_completion_source === 'vertexai';
     const usage = s.usage && d.stream && !vertex;
     if (vertex) {
@@ -214,7 +260,9 @@ export function prepare(d, s, yaml) {
         if (i < 0) messages.unshift({ role: 'system', content: hint });
         else if (!messages[i].content.includes(hint)) messages[i] = { ...messages[i], content: messages[i].content + '\n\n' + hint };
         patch.messages = messages;
-        notes.push(s.mode === 'direct' ? '直接创作' : '软目标 ' + s.budget);
+        if (s.mode === 'direct') notes.push('直接创作');
+        if (['soft','prompt'].includes(s.mode)) notes.push('软目标 ' + s.budget);
+        if (s.preserve && s.protection !== 'check') notes.push(s.protection === 'strong' ? '加强保护' : '标准保护');
     }
     Object.assign(d, patch);
     return notes.join(' · ') || '未修改';
@@ -300,7 +348,7 @@ export function countPreset(r, text) {
                 const name = tag.trim().split(/\s+/, 1)[0].slice(1);
                 const selected = auto ? (options.length ? options.find(k => k.toLowerCase() === name)
                     : recognizable.test(name) && name) : (r.tagName || defaults.tagName);
-                if (r.matchedTag && name === '/' + r.matchedTag.toLowerCase() && r.chars != null) {
+                if (r.matchedTag && name === '/' + r.matchedTag.toLowerCase() && r.chars != null && !r.closed) {
                     r.closed = true;
                 } else if (selected && name === selected.toLowerCase() && !tag.endsWith('/')) {
                     if (r.matchedTag && name !== r.matchedTag.toLowerCase()) {
@@ -311,11 +359,14 @@ export function countPreset(r, text) {
                         tag = '';
                         break;
                     }
-                    if (!r.closed) {
-                        if (r.chars != null) r.malformed = true;
-                        r.matchedTag = selected;
-                        r.chars ??= 0;
-                    }
+                    if (r.chars != null && !r.closed) r.malformed = true;
+                    else r.sections = (r.sections || 0) + 1;
+                    r.matchedTag = selected;
+                    r.chars ??= 0;
+                    // A subsequent block of the same name continues the count.
+                    // Text between blocks is never counted as part of either.
+                    delete r.closed;
+                    delete r.afterPreset;
                 }
                 tag = '';
                 continue;

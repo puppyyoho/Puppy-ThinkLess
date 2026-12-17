@@ -9,7 +9,7 @@ const prompt = '保留创作记录 <story-record> 至少 2400 字。正文至少
 const messages = [{role:'system',content:prompt},{role:'user',content:'这是测试数据，不应出现在统计里'}];
 const make = () => ({model:'pg-gemini-4-carbon',chat_completion_source:'custom',stream:true,messages:structuredClone(messages),
     max_tokens:8000,reasoning_effort:'high', custom_include_body:'{"x":3,"extra_body":{"google":{"foo":true}}}'});
-for (const mode of ['off','low','soft','direct','prompt']) for (const transport of ['standard','google']) {
+for (const mode of ['off','low','soft','direct','prompt','preset']) for (const transport of ['standard','google']) {
     for (const vertex of [false,true]) for (const model of ['gemini-4-neon','gemini-4-carbon']) {
         const s=normalize({mode,transport,usage:true});
         const d={...make(),model,chat_completion_source:vertex?'vertexai':'custom'};
@@ -23,16 +23,15 @@ for (const mode of ['off','low','soft','direct','prompt']) for (const transport 
         const body=JSON.parse(d.custom_include_body);
         assert.equal(body.x,3);
         assert.equal(body.extra_body.google.foo,true);
-        if (mode==='low') assert.deepEqual(d.messages,messages);
-        else assert.match(d.messages[0].content.slice(prompt.length),/2400/);
+        assert.match(d.messages[0].content.slice(prompt.length),/2400/);
         if (mode==='direct') assert.match(d.messages[0].content,/直接从预设/);
-        if (mode==='prompt') assert.equal(d.reasoning_effort,'high');
+        if (mode==='prompt' || mode==='preset') assert.equal(d.reasoning_effort,'high');
         else if (vertex) assert.ok(d.puppy_neon_low && d.reasoning_effort==='low');
         else if (transport==='google') {
             assert.ok(!('reasoning_effort' in d) && !('reasoning_effort' in body));
             assert.deepEqual(body.extra_body.google.thinking_config,{thinking_level:'low',include_thoughts:false});
         } else assert.equal(body.reasoning_effort,'low');
-        assert.equal(routeOf(d,s,yaml),mode==='prompt'?'prompt':vertex?'vertex':transport);
+        assert.equal(routeOf(d,s,yaml),['prompt','preset'].includes(mode)?'prompt':vertex?'vertex':transport);
         const once=structuredClone(d);
         prepare(d,s,yaml);
         assert.deepEqual(d,once);
@@ -93,7 +92,7 @@ assert.equal(await response.text(),payload);
 const nonstream={stream:false,headersAt:1};
 await readUsage(Response.json({usageMetadata:{thoughtsTokenCount:0}}),nonstream,()=>2);
 assert.equal(nonstream.packetAt,2);assert.equal(nonstream.first,undefined);assert.equal(nonstream.thoughts,0);
-console.log('PASS: 40 mode/transport/model combinations, conflicts, preservation, timing, grouping and privacy');
+console.log('PASS: 48 mode/transport/model combinations, conflicts, preservation, timing, grouping and privacy');
 
 import {tagCandidates, instruction} from '../core.js';
 const preset = content => [{role:'system', content}];
@@ -130,6 +129,58 @@ const vertexReply={tagMode:'auto',tagOptions:['剧情分析'],protect:true};
 collect({candidates:[{content:{parts:[{thought:true,text:'<剧情分析>排除</剧情分析>'},{text:'<剧情分析>写完</剧情分析>'}]}}]},vertexReply,1);
 assert.equal(vertexReply.chars,2);
 console.log('PASS: auto, manual, multiple matches, no match, chunked tags, Vertex and migration');
+
+const minimum=(text,overrides={})=>withPresetMinimum({...auto,...overrides},preset(text)).words;
+for (const rule of ['至少 3000 字','\n至少 3000 字','篇幅 3000～4000 字','不少于三千字','三千至四千字',
+    '3,000 字以上','字数要求：\n- 最低为 ３０００ 字','至少三千个汉字','3000字—4000字']) {
+    const text='请输出可见剧情分析 <memo> '+rule+'。正文至少 5000 字';
+    assert.equal(minimum(text),3000,rule);
+    const req={...make(),messages:preset(text)};
+    const strong=normalize({mode:'preset',protection:'strong'});
+    prepare(req,strong,yaml);
+    const added=req.messages[0].content.slice(text.length);
+    assert.match(added,/至少 3000 字/);
+    assert.doesNotMatch(added,/1500|5000|tokens|后台|内部推理/);
+    assert.equal(req.reasoning_effort,'high');
+    assert.equal(req.messages[0].content,text+'\n\n'+instruction(withPresetMinimum(strong,req.messages)));
+}
+assert.equal(minimum('创作记录：最低两千五百字'),2500);
+assert.equal(minimum('剧情分析：至少三千零五十字'),3050);
+assert.equal(minimum('剧情分析：至少三千五字'),3500);
+assert.equal(minimum('创作记录 <memo>\n正文至少 5000 字'),1500);
+assert.equal(minimum('创作记录 <memo>\n<story>至少 5000 字'),1500);
+assert.equal(minimum('创作记录 <memo>\n状态栏至少 5000 字'),1500);
+assert.equal(minimum('剧情分析：3000–4000字',{words:5000}),4000);
+assert.equal(minimum('剧情分析：3000–4000字',{words:3500}),3500);
+assert.equal(minimum('剧情分析：3000–4000字',{words:0}),0);
+assert.equal(minimum('剧情分析：3000–4000字',{preserve:false}),1500);
+assert.equal(minimum('剧情分析：3000–4000字。剧情分析：至少5000字'),0);
+assert.equal(withPresetMinimum(auto,[{role:'user',content:'创作记录至少 4000 字'}]).words,1500);
+assert.equal(withPresetMinimum(auto,[{role:'developer',content:[{text:'创作记录\n至少 4000 字'}]}]).words,4000);
+for(const mode of ['low','preset']) {
+    for(const protection of ['check','normal','strong']) {
+        const req=make(), s=normalize({mode,protection});
+        prepare(req,s,yaml);
+        if(protection==='check') assert.deepEqual(req.messages,messages);
+        else assert.match(req.messages[0].content,/原定长度/);
+        assert.equal(req.reasoning_effort,mode==='low'?'low':'high');
+        assert.doesNotMatch(instruction(s),/tokens/);
+        assert.equal(instruction(s).includes('逐项写全'),protection==='strong');
+        assert.equal(instruction({...s,preserve:false}),'');
+    }
+}
+const repeated=feed('<memo>'+'甲'.repeat(900)+'</memo>正文隔开<MEMO a="b">'+'乙'.repeat(1600)+'</memo>',['memo']);
+assert.equal(repeated.chars,2500);
+assert.equal(repeated.sections,2);
+assert.ok(repeated.closed && !repeated.afterPreset && !repeated.malformed);
+assert.match(presetCheck(repeated,true),/2 段合计 2500/);
+assert.equal(snapshot(repeated,2).sections,2);
+const partial=feed('<memo>一二</memo>正文<memo>三',['memo']);
+assert.ok(!partial.closed && !partial.afterPreset);
+assert.match(presetCheck(partial,true),/缺少闭合/);
+assert.ok(feed('<memo>一<memo>二</memo></memo>',['memo']).malformed);
+assert.equal(groups(['normal','strong'].map(protection=>snapshot({...passed,protection},1))).length,2);
+console.log('PASS: preset length rules, independent protection, repeated sections and history grouping');
 
 // A clone must emit deltas before EOF, even with a bad MIME type. Split
 // both the UTF-8 text and CRLF line endings across single-byte chunks.

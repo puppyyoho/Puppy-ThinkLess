@@ -75,7 +75,7 @@ export function observeDisplay(ctx, signal, r, elapsed) {
 export function presetCheck(r, done) {
     if (!r.protect) return '';
     const goal = r.words ? ' / ' + r.words : '';
-    const measured = r.chars == null ? '' : r.chars + goal + ' 字 · ';
+    const measured = r.chars == null ? '' : (r.sections > 1 ? r.sections + ' 段合计 ' : '') + r.chars + goal + ' 字 · ';
     const issue = r.finish === 'length' ? '触及输出上限，可能截断'
         : r.statsLost && !r.localDone ? '统计不完整，无法核对'
         : r.error || r.failure || r.unconfirmed || r.resumeState || r.finish === 'content_filter' ? '回复未确认完整'
@@ -89,10 +89,11 @@ export function presetCheck(r, done) {
 }
 
 export const routes = {standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
-export const modes = { low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作' };
+export const modes = { low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
+export const protectionNames = { check:'仅统计', normal:'标准保护', strong:'加强保护' };
 export function strategy(row) {
     const target = row.target == null ? '' : ' ' + row.target;
-    const expected = row.protect ? ' · ' + (row.words || '仅标签') + (row.words ? ' 字' : '') : '';
+    const expected = row.protect ? ' · ' + (protectionNames[row.protection] || '保护') + ' · ' + (row.words || '仅标签') + (row.words ? ' 字' : '') : '';
     const route = (routes[row.route] || '未知') + (row.hintMissing ? ' · 提示词未确认' : '');
     const channel = row.route === 'vertex' ? route : row.vertex ? 'Vertex ' + route : route;
     return [row.family || '别名',channel,(modes[row.mode] || '') + target].join(' · ')

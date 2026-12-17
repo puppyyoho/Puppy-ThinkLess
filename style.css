@@ -204,7 +204,7 @@
 :host [data-choice][aria-pressed=true] { background: #ffedf1; color: var(--rose); border-color: #edabc0; }
 :host [data-choice][aria-pressed=true] svg { visibility: visible; }
 :host [data-choice]:hover, :host [data-page]:enabled:hover { color: var(--rose); }
-:host [data-page=tagMode] { min-height: 36px; font-size: 13px; font-weight: 500; }
+:host [data-tag] [data-page] { min-height: 36px; font-size: 13px; font-weight: 500; }
 :host [data-page=tagMode] span { max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :host .manual-tag { margin: 8px 0 18px; padding: 12px; border: 1px solid #efdfde; border-radius: 14px; background: #fbf6f3; }
 :host .manual-tag.selected { border-color: #edabc0; background: #ffedf1; }
