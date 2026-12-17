@@ -1,6 +1,10 @@
-# Puppy ThinkLess · 嘎嘎烧烤 2.1.0
+# Puppy ThinkLess · 嘎嘎烧烤 2.1.1
 
 SillyTavern 的 Gemini 4 Neon 和 Carbon 思考调节面板。适用于「聊天补全 → 自定义（兼容 OpenAI）」与 Google Vertex AI。
+
+## 2.1.1 正式版 · 嘎嘎烧烤
+
+扩展显示名更新为「Puppy ThinkLess · 嘎嘎烧烤」，面板新增烤串徽标，窄屏下小狗会随可用空间缩放。安装地址不变，原有设置和记录继续保留。
 
 ## 2.1.0 正式版 · 独立篇幅保护
 

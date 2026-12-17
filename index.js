@@ -1,10 +1,10 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.1.0';
-import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames } from './insights.js?v=2.1.0';
-import { displayName, mountFloating } from './floating.js?v=2.1.0-gaga';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.1.1';
+import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames } from './insights.js?v=2.1.1';
+import { displayName, mountFloating } from './floating.js?v=2.1.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.1.0';
-import { stallGuard, trackOutput } from './resume.js?v=2.1.0';
+import { snapshot, historyPanel } from './history.js?v=2.1.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.1.1';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -39,7 +39,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.1.0-gaga', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.1.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -66,7 +66,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.1
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.1.1
   </div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
@@ -157,7 +157,7 @@ panel.innerHTML = `
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.1.0</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.1.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
