@@ -1,5 +1,5 @@
-import { phase, fragmentEstimate } from './core.js?v=2.1.1';
-import { renderComparison, routes, modes as names, time as measured, protectionNames } from './insights.js?v=2.1.1';
+import { phase, fragmentEstimate } from './core.js?v=2.2.0';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport, cacheReport } from './insights.js?v=2.2.0';
 
 const key = 'puppyThinkLess.stats.v1';
 const limit = 50;
@@ -11,6 +11,7 @@ export function snapshot(r, duration) {
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
+        ...(r.cache ? {cache:{input:r.cache.input, hit:r.cache.hit, ...(r.cache.fromDetails ? {fromDetails:true} : {})}} : {}),
         fragmentEstimate: fragmentEstimate(r),
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
@@ -19,7 +20,7 @@ export function snapshot(r, duration) {
     };
 }
 
-export function historyPanel(root, onDelete) {
+export function historyPanel(root, onDelete, showCache = () => false) {
     const find = s => root.querySelector(s);
     const list = find('[data-list]');
     const opener = find('[data-history]');
@@ -90,12 +91,20 @@ export function historyPanel(root, onDelete) {
             if (row.first == null && row.localAt != null) parts.push('酒馆出字约 ' + sec(row.localAt));
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
             if (row.candidates != null) parts.push('候选输出 ' + row.candidates + ' tokens');
-            if (row.protect ?? (row.words > 0)) parts.push('预设 ' + (row.sections > 1 ? row.sections + ' 段合计 ' : '') + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
+            const report = fullReport(row, row.status);
+            if (report) parts.push('思维链 ' + report.amount, ...(report.percent == null ? [] : [report.percent + '%']), report.detail);
+            else if (row.protect ?? (row.words > 0)) parts.push('预设 ' + (row.sections > 1 ? row.sections + ' 段合计 ' : '') + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
                 (row.ambiguous ? '（多标签）' : row.chars == null ? '（未识别）' : row.malformed ? '（嵌套异常）' : !row.closed ? '（未闭合）' : row.chars < row.words ? '（不足）' : '（已闭合）'));
             extra.textContent = parts.join(' · ');
             const delivery = document.createElement('small');
             delivery.textContent = '响应头 ' + measured(row.headersAt) + ' · 首块 ' + measured(row.packetAt) + ' · 显示 ' + measured(row.displayAt);
             item.append(line,stat,metrics);
+            if (row.cache && showCache()) {
+                const {label,rate,detail} = cacheReport(row.cache);
+                const cacheLine = document.createElement('small');
+                cacheLine.textContent = ['缓存命中 ' + label,rate,detail].filter(Boolean).join(' · ');
+                item.append(cacheLine);
+            }
             if (row.route) item.append(delivery);
             item.append(extra);
             list.append(item);

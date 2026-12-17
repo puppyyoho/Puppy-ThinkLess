@@ -1,15 +1,15 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.1.1';
-import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames } from './insights.js?v=2.1.1';
-import { displayName, mountFloating } from './floating.js?v=2.1.1';
+import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.2.0';
+import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames, cacheReport } from './insights.js?v=2.2.0';
+import { displayName, mountFloating } from './floating.js?v=2.2.0';
 
-import { snapshot, historyPanel } from './history.js?v=2.1.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.1.1';
+import { snapshot, historyPanel } from './history.js?v=2.2.0';
+import { stallGuard, trackOutput } from './resume.js?v=2.2.0';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
 const saved = ctx.extensionSettings[key] ?? {
-    ...(ctx.extensionSettings.puppyThinkLessBeta21 ?? ctx.extensionSettings.puppyThinkLessBeta2), resume:false,
+    ...(ctx.extensionSettings.puppyThinkLessBeta22 ?? ctx.extensionSettings.puppyThinkLessBeta21 ?? ctx.extensionSettings.puppyThinkLessBeta2), resume:false,
 };
 const s = ctx.extensionSettings[key] = normalize(saved);
 // Before 2.1, LOW alone never appended a prompt, even with counting enabled.
@@ -28,6 +28,7 @@ const protections = [
     ['check','仅统计','只核对字数与标签，不追加篇幅要求。'],
     ['normal','标准','提醒保留可见栏目与篇幅，识别预设的字数要求。'],
     ['strong','加强','强调分段写全、补足细节并闭合标签。'],
+    ['full','完整','优先满足长度目标，逐段写全，正文篇幅单独计算。'],
 ];
 const transports = [
     ['standard','通用模式','通过 reasoning_effort 请求 LOW，适合常见的 OpenAI 兼容中转。'],
@@ -39,7 +40,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.1.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.2.0', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -66,7 +67,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.1.1
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.2.0
   </div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
@@ -90,7 +91,7 @@ panel.innerHTML = `
    </div>
    <label class="switch">保护预设可见段落<input type="checkbox" role="switch" data-k="preserve"></label>
    <div class="line length" data-length>
-    <label for="pt-words">预设篇幅目标 <span>字</span></label>
+    <label for="pt-words">思维链长度目标 <span>字</span></label>
     <input id="pt-words" type="number" inputmode="numeric" min="0" max="20000" step="1" data-k="words">
    </div>
    <div data-tag>
@@ -110,15 +111,23 @@ panel.innerHTML = `
     <div><b data-time>—</b>总耗时</div>
    </div>
    <small data-preset></small>
+   <div data-length-report hidden>
+    <div class="line"><b>思维链长度</b><span data-amount></span></div>
+    <div class="line" data-progress><div class="track"><div data-fill></div></div><b data-percent></b></div>
+    <div data-detail></div>
+   </div>
    <small data-extra></small>
+   <div data-cache hidden>
+    <div class="line"><b>本次缓存命中</b><span data-cache-rate></span></div>
+    <div class="cache-track" hidden><div data-cache-bar></div></div>
+    <div class="cache-amount" data-cache-hit></div>
+    <small data-cache-detail></small>
+   </div>
    <small data-status></small>
   </section>
-  <button type="button" class="line diagnostics" aria-controls="pt-check" aria-expanded="false" data-check>预设检查与耗时<span data-review>查看 ›</span></button>
-  <section id="pt-check" hidden>
-   <h3>预设冲突提示</h3>
-   <div data-scan></div>
-   <small>仅检查当前请求的系统和开发者指令。命中措辞不代表一定冲突，原文保留。</small>
-   <h3>本次耗时</h3><small data-sent></small><div data-timing></div>
+  <button type="button" class="line" aria-controls="pt-times" aria-expanded="false" data-times-toggle>本次耗时<span>展开</span></button>
+  <section id="pt-times" hidden>
+   <small data-sent></small><div data-timing></div>
    <small>从发出请求开始计时。首个数据块可能是心跳，酒馆显示以关联的正文区域首次更新估计。无法测量时显示 —。</small>
   </section>
   <label class="switch resume">正文停顿 10 秒自动续写<input type="checkbox" role="switch" data-k="resume"></label>
@@ -152,12 +161,14 @@ panel.innerHTML = `
     </div>
    </div>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
+   <label class="switch">缓存命中统计<input type="checkbox" role="switch" data-k="cacheStats" aria-describedby="pt-cache-help"></label>
+   <small id="pt-cache-help"></small>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
    <small>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
-   <label class="alias">额外匹配的模型 ID
+   <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.1.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.2.0</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -185,17 +196,36 @@ panel.innerHTML = `
 </section>`;
 const ui = mountFloating(host, panel);
 const timings = mountTimings(panel);
-$p('[data-check]').onclick = () => {
-    const box = $p('#pt-check');
+const timingToggle = $p('[data-times-toggle]');
+timingToggle.onclick = () => {
+    const box = $p('#pt-times');
     box.hidden = !box.hidden;
-    $p('[data-check]').setAttribute('aria-expanded',String(!box.hidden));
+    timingToggle.setAttribute('aria-expanded',String(!box.hidden));
+    timingToggle.querySelector('span').textContent = box.hidden ? '展开' : '收起';
     if (!box.hidden) box.scrollIntoView({block:'nearest'});
 };
 const guard = stallGuard(() => SillyTavern.getContext(), () => s.resume && s.monitor && s.mode !== 'off');
 let displayed;
+const cacheEnabled = () => s.monitor && s.mode !== 'off' && s.cacheStats;
 const saveRow = historyPanel(panel, deleted => {
     if (displayed && (deleted == null || deleted === displayed)) reset();
-});
+},cacheEnabled);
+function syncCache() {
+    const enabled = s.monitor && s.mode !== 'off';
+    $p('[data-k=cacheStats]').disabled = !enabled;
+    $p('#pt-cache-help').textContent = enabled ? '从下一次请求起读取接口回传的缓存用量。此开关不改变缓存策略。'
+        : '请先开启思考控制和读取用量统计。';
+    $p('[data-cache]').hidden = !cacheEnabled();
+}
+function drawCache(cache, done) {
+    const {label,detail,percent,rate} = cache
+        ? cacheReport(cache,done) : {label:'等待下次请求',detail:''};
+    $p('[data-cache-hit]').textContent = label;
+    $p('[data-cache-rate]').textContent = rate || '';
+    $p('[data-cache-detail]').textContent = detail;
+    $p('.cache-track').hidden = percent == null;
+    $p('[data-cache-bar]').style.width = (percent ?? 0) + '%';
+}
 let options = [];
 let recognized = '';
 let tagStatus = '待识别';
@@ -206,6 +236,7 @@ function showTag() {
 }
 function sync() {
     showTag();
+    syncCache();
     const vertex = SillyTavern.getContext().chatCompletionSettings?.chat_completion_source === 'vertexai';
     const budget = ['soft','prompt'].includes(s.mode);
     $p('[data-page=mode] span').textContent = modes.find(([k])=>k===s.mode)[1];
@@ -226,7 +257,8 @@ function sync() {
     $p('[data-tag]').hidden = !s.preserve;
     $p('[data-page=protection] span').textContent = protections.find(([value]) => value === s.protection)[1];
     $p('[data-protect-note]').textContent = s.protection === 'check' ? '仅统计，不追加篇幅要求。'
-        : s.words === 0 ? '仅保留预设原有篇幅，不追加字数。' : '按预设调整本轮目标，同名分段合计字数。';
+        : s.words === 0 ? '仅保留预设原有篇幅，不追加字数。'
+        : s.protection === 'full' ? '预设要求更多字数时，采用更高的目标。' : '按预设调整本轮目标，同名分段合计字数。';
     $p('[data-zero]').hidden = s.budget !== 0;
     $p('[data-option]').hidden = !s.monitor || s.mode === 'off' || SillyTavern.getContext().chatCompletionSettings?.chat_completion_source === 'vertexai';
     $p('.resume').hidden = !s.monitor || s.mode === 'off';
@@ -255,16 +287,16 @@ function reset() {
     const off = s.mode === 'off' || !s.monitor;
     ui.state(off ? 'off' : 'idle');
     ui.live(null);
+    drawCache();
     timings(null);
     $p('[data-sent]').textContent = '';
-    $p('[data-scan]').textContent = '等待下一次匹配的请求';
-    $p('[data-review]').textContent = '查看 ›';
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
     for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
     for (const k of ['result','extra','status','preset','estimate']) $p('[data-'+k+']').textContent = '';
     const budget = ['soft','prompt'].includes(s.mode);
     $p('[data-target]').textContent = budget ? ' / ' + s.budget : '';
     $p('[data-bar]').style.width = '0%';
+    $p('[data-length-report]').hidden = true;
     $p('.track').hidden = !budget || s.budget === 0;
 }
 function changed() {
@@ -281,6 +313,12 @@ panel.addEventListener('change', e => {
     const k = field.dataset.k;
     if (!Object.hasOwn(defaults, k)) return;
     s[k] = field.type === 'checkbox' ? field.checked : field.value.trim();
+    // A display preference must not reset the current reply or cancel continuation.
+    if (k === 'cacheStats') {
+        syncCache();
+        ctx.saveSettingsDebounced();
+        return;
+    }
     if (['budget','words'].includes(k)) Object.assign(s, normalize(s));
     changed();
 });
@@ -397,9 +435,6 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     tagStatus = options.length > 1 ? options.length + ' 个候选' : options.length ? '待确认 ' + options[0] : '待识别';
     showTag();
     if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
-    const review = scan(data.messages);
-    $p('[data-scan]').textContent = review;
-    $p('[data-review]').textContent = review.includes('×') ? '有提示 ›' : '查看 ›';
     const note = prepare(data, s, yaml);
     $p('[data-status]').textContent = data.model + ' · ' + note;
 });
@@ -424,6 +459,7 @@ function draw(r, now, done) {
     const live = liveStats(r, now, done);
     ui.live(live, done);
     $p('[data-phase]').textContent = phase(r, done);
+    if (r.cache) drawCache(r.cache,done);
     const estimate = fragmentEstimate(r);
     $p('[data-stats]').textContent = estimate != null ? '≈ ' + estimate : r.thoughts ?? (done ? '—' : '…');
     $p('[data-target]').textContent = estimate == null && r.target != null ? ' / ' + r.target : '';
@@ -442,7 +478,20 @@ function draw(r, now, done) {
     if (r.localAt != null && r.first == null) info.push('酒馆出字约 ' + seconds(r.localAt) + '（本地观察）');
     if (r.localDone && r.protect) info.push('按酒馆收到的正文核对预设');
     if (r.candidates != null) info.push('候选输出 ' + r.candidates + ' tokens');
-    $p('[data-preset]').textContent = presetCheck(r,done);
+    const report = done && fullReport(r, phase(r, true));
+    $p('[data-preset]').textContent = report ? '' : presetCheck(r,done);
+    const box = $p('[data-length-report]');
+    box.hidden = !report;
+    if (report) {
+        box.classList.toggle('passed', !!report.passed);
+        $p('[data-amount]').textContent = report.amount;
+        $p('[data-detail]').textContent = report.detail;
+        $p('[data-progress]').hidden = report.percent == null;
+        if (report.percent != null) {
+            $p('[data-percent]').textContent = report.percent + '%';
+            $p('[data-fill]').style.width = report.percent + '%';
+        }
+    }
     if (r.total != null) info.push('输出总计 ' + r.total + ' tokens');
     if (live.label === '已停顿') {
         info.push('已 ' + Math.floor(now - r.last) + ' 秒无新进度');
@@ -503,15 +552,15 @@ window.fetch = function(input, init) {
                 const background = hasForeground() && (init.signal !== foregroundSignal || d.type === 'quiet');
                 if (matches(d, s) && !background) {
                     const effective = withPresetMinimum(s,d.messages);
-                    const hint = instruction(effective);
-                    const sent = hint && d.messages?.some(m => m.role === 'system' && typeof m.content === 'string' && m.content.includes(hint));
+                    const {hint, sent, controlSent} = inspectHints(d.messages,effective);
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
+                        cache: s.cacheStats ? {} : undefined,
                         outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
                         tagMode:s.tagMode, tagOptions:tagCandidates(d.messages),
                         protection:s.protection, words: s.preserve ? effective.words : 0,
-                        target: sent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
+                        target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
                     routeLabel = routes[r.route];
                     if (r.route === 'skip' || (hint && !sent)) {
                         const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';

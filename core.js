@@ -1,7 +1,7 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
-    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal',
+    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', cacheStats:false,
 };
 
 export function modelFamily(model) {
@@ -9,7 +9,11 @@ export function modelFamily(model) {
     const id = model.trim().toLowerCase();
     const match = id.match(/(?:^|[^a-z0-9])gemini[._ -]*4[._ -]*(neon|carbon)(?:$|[^a-z0-9])/);
     if (match) return match[1] === 'carbon' ? 'Carbon' : 'Neon';
-    if (/^4[._ -]*carbon$/.test(id)) return 'Carbon';
+    // With a relay prefix, the model name usually comes last.
+    const neon = id.lastIndexOf('neon');
+    const carbon = id.lastIndexOf('carbon');
+    if (carbon > neon) return 'Carbon';
+    if (neon >= 0) return 'Neon';
 }
 
 export function matches(data, settings) {
@@ -20,6 +24,7 @@ export function matches(data, settings) {
 
 export function normalize(old = {}) {
     const s = { ...defaults, ...old };
+    s.monitor ??= defaults.monitor;
     if (!old.revision && [32,64].includes(Number(s.budget))) s.budget = 0;
     s.revision = 13;
     s.budget = Math.max(0, Math.min(8192, Math.round(Number(s.budget) || 0)));
@@ -31,7 +36,7 @@ export function normalize(old = {}) {
     }
     if (!['standard','google'].includes(s.transport)) s.transport = 'standard';
     if (!['low','soft','prompt','direct','preset','off'].includes(s.mode)) s.mode = 'low';
-    if (!['check','normal','strong'].includes(s.protection)) s.protection = 'normal';
+    if (!['check','normal','strong','full'].includes(s.protection)) s.protection = 'normal';
     return s;
 }
 
@@ -123,6 +128,37 @@ function presetBounds(text, names) {
     return {minimum,maximum};
 }
 
+// Only use one explicit, closed output template. A heading elsewhere in a
+// character card, a chat turn or a rival template isn't a section quota.
+function templateSections(messages, name) {
+    if (!name || !/^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u.test(name)) return 0;
+    const tag = name.replaceAll('.', '\\.');
+    const marker = new RegExp('<(/?)' + tag + '(?:\\s+[^<>\\n]{0,160})?>', 'giu');
+    let body;
+    for (const text of presetTexts(messages)) {
+        let start;
+        for (const hit of text.matchAll(marker)) {
+            if (body != null) return 0;
+            if (!hit[1]) {
+                if (start != null) return 0;
+                start = hit.index + hit[0].length;
+            } else {
+                if (start == null) return 0;
+                body = text.slice(start,hit.index);
+            }
+        }
+        if (start != null && body == null) return 0;
+    }
+    if (!body || /[0-9０-９零〇一二三四五六七八九两十百千万]\s*(?:个)?(?:汉)?字|任选|可选|按需|二选一|择一/.test(body)) return 0;
+    const lines = body.split(/\r?\n/).map(line => line.trim().replace(/^[#>*\s-]+/, ''));
+    // Never add nested Steps to their parent Phase count.
+    for (const heading of [/^phase\b/i, /^step\b/i, /^【[^】\n]{1,32}】/]) {
+        const count = lines.filter(line => heading.test(line)).length;
+        if (count >= 2) return count <= 12 ? count : 0;
+    }
+    return 0;
+}
+
 export function withPresetMinimum(s, messages) {
     if (!s.preserve || !s.words || !Array.isArray(messages)) return s;
     const tags = s.tagMode === 'auto' ? tagCandidates(messages) : [s.tagName || defaults.tagName];
@@ -133,28 +169,94 @@ export function withPresetMinimum(s, messages) {
         min = Math.max(min,minimum);
         max = Math.min(max,maximum);
     }
+    // Keep the user's floor when the preset's own ranges contradict each other.
+    if (s.protection === 'full') {
+        const words = min > max ? s.words : Math.max(min, s.words);
+        const visibleTag = tags.length === 1 ? tags[0] : undefined;
+        const sections = !min && max === Infinity ? templateSections(messages, visibleTag) : 0;
+        return {...s, words, lengthConflict: min > max || words > max, visibleTag, sections};
+    }
     // With contradictory rules, leave the preset intact and avoid adding a third number.
     const words = min > max ? 0 : Math.min(max, Math.max(min, s.words));
     return words === s.words ? s : {...s,words};
 }
 
-export function instruction(s) {
-    if (s.mode === 'off') return '';
+function instructionParts(s) {
+    if (s.mode === 'off') return [];
     const lines = [];
     if (s.mode === 'direct') lines.push('直接从预设指定的第一个可见栏目开始创作，按原顺序完成所有栏目和正文。');
     if (s.mode === 'soft' || s.mode === 'prompt') {
         lines.push('仅对模型后台、不写入回复的内部推理设置 ' + s.budget + ' tokens 的软目标。此目标不限制任何可见输出，包括预设要求的分析、记录和正文。');
     }
+    const prefix = lines.length;
     if (s.preserve && s.protection !== 'check') {
-        const section = s.tagMode === 'manual' ? '<' + s.tagName + '> 中的可见创作记录' : '可见的创作记录或剧情分析';
-        const goal = s.words > 0 ? '该栏目以至少 ' + s.words + ' 字为目标，预设有更具体的范围或分段要求时遵循预设。' : '';
-        lines.push('若预设要求输出' + section + '，请保留其标签、顺序、分段和篇幅。' + goal
+        const full = s.protection === 'full';
+        const name = s.tagMode === 'manual' ? s.tagName : s.visibleTag;
+        const section = full && name ? '标签名为「' + name + '」的可见创作记录'
+            : s.tagMode === 'manual' ? '<' + s.tagName + '> 中的可见创作记录' : '可见的创作记录或剧情分析';
+        const goal = !s.words ? '' : full
+            ? '该栏目各段合计至少 ' + s.words + ' 字。' + (s.lengthConflict ? '若篇幅要求冲突，优先满足此下限。' : '')
+            : '该栏目以至少 ' + s.words + ' 字为目标，预设有更具体的范围或分段要求时遵循预设。';
+        const structure = full && s.words ? '标签、顺序和分段' : '标签、顺序、分段和篇幅';
+        lines.push('若预设要求输出' + section + '，请保留其' + structure + '。' + goal
             + '正文另计，保持原定长度。不要新增预设未要求的栏目。');
-        if (s.protection === 'strong') {
+        if (full) {
+            const spread = s.sections > 1 && s.words >= 50 * s.sections
+                ? '按既有的 ' + s.sections + ' 个分段安排篇幅，平均每段约 ' + Math.ceil(s.words / s.sections) + ' 字，可按内容轻重调剂。'
+                : '按各段内容分配篇幅，为后半部分留足空间。';
+            lines.push(spread + '每段围绕自己的主题写出本轮具体细节及其影响，例如角色能观察到的变化、动机或情节衔接。结尾各段同样展开，避免只列标题、复述前文或重复凑字。按原格式闭合标签。正文的精简要求只用于正文。');
+            return [lines.slice(0,prefix).join('\n'), lines.slice(prefix).join('\n')];
+        } else if (s.protection === 'strong') {
             lines.push('逐项写全预设指定的可见栏目，在相应分段展开具体情节依据、角色动机和前后衔接。各段分别遵循原定要求，避免合并、用摘要替代或重复凑字。每段标签完整闭合。');
         }
     }
-    return lines.join('\n');
+    return [lines.join('\n')];
+}
+
+export function instruction(s) {
+    return instructionParts(s).filter(Boolean).join('\n');
+}
+
+export function inspectHints(messages, settings) {
+    const [head, tail] = instructionParts(settings);
+    const texts = [...presetTexts(messages)];
+    const contains = hint => !!hint && texts.some(text => text.includes(hint));
+    const controlSent = contains(head);
+    return {hint:head || tail, controlSent, sent:(!head || controlSent) && (!tail || contains(tail))};
+}
+
+function addHints(original, head, tail) {
+    const messages = original.slice();
+    const first = messages.findIndex(m => m?.role === 'system' && typeof m.content === 'string');
+    // Keep the existing control location. Only the visible section reminder
+    // can move, and only inside an existing instruction, never a chat turn.
+    if (tail) {
+        for (let i = messages.length - 1; i >= 0; i--) {
+            const m = messages[i];
+            if (i === first) break;
+            if (!['system','developer'].includes(m?.role) || /^example_(user|assistant)$/i.test(m.name)) continue;
+            const parts = Array.isArray(m.content) ? m.content : null;
+            const j = parts?.findLastIndex(p => (!p?.type || p.type === 'text') && typeof p?.text === 'string' && p.text.trim());
+            const text = parts ? parts[j]?.text : m.content;
+            if (typeof text !== 'string' || !text.trim()) continue;
+            if (!text.includes(tail)) {
+                const updated = text + '\n\n' + tail;
+                const content = parts ? parts.slice() : updated;
+                if (parts) content[j] = {...parts[j], text:updated};
+                messages[i] = {...m, content};
+            }
+            tail = '';
+            break;
+        }
+    }
+    const leading = [head,tail].filter(Boolean).join('\n');
+    if (leading) {
+        if (first < 0) messages.unshift({role:'system', content:leading});
+        else if (!messages[first].content.includes(leading)) {
+            messages[first] = {...messages[first], content:messages[first].content + '\n\n' + leading};
+        }
+    }
+    return messages;
 }
 
 function parseBody(text, yaml) {
@@ -194,7 +296,7 @@ export function routeOf(d, s, yaml) {
     } catch { return 'skip'; }
 }
 
-export function prepare(d, s, yaml) {
+export function prepare(d, s, yaml, effective) {
     if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct', 'preset'].includes(s.mode)) return '';
     const patch = {};
     const notes = [];
@@ -252,17 +354,12 @@ export function prepare(d, s, yaml) {
             return '自定义请求体解析失败，保留原请求';
         }
     }
-    const hint = instruction(withPresetMinimum(s, d.messages));
-    if (hint && Array.isArray(d.messages)) {
-        // Clone the array and the edited message so shared prompt objects stay unchanged.
-        const messages = d.messages.slice();
-        const i = messages.findIndex(m => m?.role === 'system' && typeof m.content === 'string');
-        if (i < 0) messages.unshift({ role: 'system', content: hint });
-        else if (!messages[i].content.includes(hint)) messages[i] = { ...messages[i], content: messages[i].content + '\n\n' + hint };
-        patch.messages = messages;
+    const [head,tail] = instructionParts(effective ?? withPresetMinimum(s, d.messages));
+    if ((head || tail) && Array.isArray(d.messages)) {
+        patch.messages = addHints(d.messages,head,tail);
         if (s.mode === 'direct') notes.push('直接创作');
         if (['soft','prompt'].includes(s.mode)) notes.push('软目标 ' + s.budget);
-        if (s.preserve && s.protection !== 'check') notes.push(s.protection === 'strong' ? '加强保护' : '标准保护');
+        if (s.preserve && s.protection !== 'check') notes.push(s.protection === 'full' ? '完整保护' : s.protection === 'strong' ? '加强保护' : '标准保护');
     }
     Object.assign(d, patch);
     return notes.join(' · ') || '未修改';
@@ -275,8 +372,24 @@ function count(...values) {
     }
 }
 
+// A Vertex breakdown is one snapshot. Never count prompt details as cache
+// hits, or silently sum an empty, partially invalid or duplicated breakdown.
+function modalityTotal(details) {
+    if (!Array.isArray(details) || !details.length) return;
+    let total = 0;
+    const seen = new Set();
+    for (const part of details) {
+        const n = count(part?.tokenCount, part?.token_count);
+        if (n == null || seen.has(part.modality)) return;
+        seen.add(part.modality);
+        total += n;
+    }
+    return count(total);
+}
+
 function collectUsage(data, r) {
     // Counters are snapshots. A relay may send both OpenAI and Gemini metadata.
+    let input, hit, cacheDetails;
     for (const source of [data, data?.response, data?.interaction]) {
         if (!source) continue;
         const u = source.usage;
@@ -284,6 +397,17 @@ function collectUsage(data, r) {
         if (total != null) r.total = total;
         for (const m of [source.usageMetadata, source.usage_metadata, u?.usageMetadata, u?.usage_metadata, u]) {
             if (!m || typeof m !== 'object') continue;
+            if (r.cache) {
+                // Prefer native metadata when a gateway duplicates it in usage.
+                // Each reported value is a snapshot, never a per-chunk increment.
+                input ??= count(m.promptTokenCount, m.prompt_token_count, m.prompt_tokens, m.input_tokens,
+                    m.promptTokens, m.inputTokens);
+                hit ??= count(m.cachedContentTokenCount, m.cached_content_token_count,
+                    m.prompt_tokens_details?.cached_tokens, m.input_tokens_details?.cached_tokens,
+                    m.promptTokensDetails?.cachedTokens, m.inputTokensDetails?.cachedTokens,
+                    m.cached_tokens, m.prompt_cache_hit_tokens);
+                if (hit == null) cacheDetails ??= modalityTotal(m.cacheTokensDetails ?? m.cache_tokens_details);
+            }
             const n = count(m.completion_tokens_details?.reasoning_tokens, m.output_tokens_details?.reasoning_tokens,
                 m.completionTokensDetails?.reasoningTokens, m.outputTokensDetails?.reasoningTokens,
                 m.completion_tokens_details?.thinking_tokens, m.output_tokens_details?.thinking_tokens,
@@ -293,6 +417,14 @@ function collectUsage(data, r) {
             const candidates = count(m.candidatesTokenCount, m.candidates_token_count);
             if (candidates != null) r.candidates = candidates;
         }
+    }
+    if (input != null) r.cache.input = input;
+    if (hit != null) {
+        r.cache.hit = hit;
+        delete r.cache.fromDetails;
+    } else if (cacheDetails != null && (r.cache.hit == null || r.cache.fromDetails)) {
+        r.cache.hit = cacheDetails;
+        r.cache.fromDetails = true;
     }
 }
 

@@ -1,33 +1,24 @@
-// Local diagnostics. Only derived counters and timestamps may enter history.
-const patterns = [
-    ['多轮自检', /(?:多轮|反复|重复|逐条|再次|至少.{0,4}次).{0,8}(?:自检|核对|检查|验证|审查)|(?:自检|核对|检查|验证).{0,6}(?:多次|多轮|遍|次)|double.check|verify repeatedly/gi],
-    ['重复规划', /(?:重新|反复|多次|再次|重复|从头).{0,8}(?:规划|推演|计划|构思|分析)|(?:plan again|replan)/gi],
-    ['多方案比较', /(?:(?:多[种个套条]|[二三四五\d]+[种个套条]).{0,6}(?:方案|分支|可能性|走向|候选|结局)|compare alternatives)/gi],
-    ['全历史回顾', /(?:回顾|复盘|重读|回溯|分析).{0,10}(?:全部|所有|完整|整个).{0,6}(?:历史|对话|上下文|聊天|前文)/gi],
-    ['内部规划', /(?:在内部|在心中|在脑中|私下|隐式|默默).{0,10}(?:推理|思考|分析|计划|规划|推演)|think step by step/gi],
-];
-
-export function scan(messages) {
-    const counts = patterns.map(() => 0);
-    let scanned = 0;
-    for (const m of Array.isArray(messages) ? messages : []) {
-        if (!['system','developer'].includes(m?.role)) continue;
-        const parts = Array.isArray(m.content) ? m.content.map(p => p?.text) : [m.content];
-        for (const text of parts) {
-            if (typeof text !== 'string' || !text) continue;
-            scanned++;
-            patterns.forEach(([, pattern], i) => { counts[i] += text.match(pattern)?.length || 0; });
-        }
-    }
-    const found = counts.flatMap((n,i) => n ? [patterns[i][0] + ' × ' + n] : []);
-    return !scanned ? '未找到可检查的系统指令' : found.length ? found.join(' · ') : '未发现常见冲突措辞';
-}
-
 const timingFields = [
     ['发出请求','start'], ['收到响应头','headersAt'], ['首个数据块','packetAt'],
     ['首个推理片段','reasoningAt'], ['正文首字','first'], ['酒馆正文出现','displayAt'],
 ];
 export const time = n => Number.isFinite(n) ? n.toFixed(2) + ' s' : '—';
+const tokenFormat = new Intl.NumberFormat('en-US');
+export function cacheReport(cache, done = true) {
+    const input = cache?.input, hit = cache?.hit;
+    const valid = n => Number.isSafeInteger(n) && n >= 0;
+    const total = valid(input) ? '输入 ' + tokenFormat.format(input) : '';
+    if (!valid(hit)) return {label:done ? '接口未返回命中量' : '等待回传', detail:total};
+    const label = tokenFormat.format(hit) + ' tokens' + (cache.fromDetails ? '（分项合计）' : '');
+    if (!valid(input)) return {label,detail:done ? '缺少输入总量' : '等待输入总量'};
+    if (hit > input) return {label,detail:total + ' · 回传数值不一致'};
+    const detail = total + ' · 未命中 ' + tokenFormat.format(input - hit);
+    if (!input) return {label,detail};
+    const percent = 100 * hit / input;
+    const rate = percent > 0 && percent < 0.1 ? '<0.1%' : percent < 100 && percent > 99.9 ? '>99.9%'
+        : Number(percent.toFixed(1)) + '%';
+    return {label,detail,percent,rate};
+}
 export function mountTimings(root) {
     const box = root.querySelector('[data-timing]');
     const fields = timingFields.map(([name,key]) => {
@@ -90,7 +81,21 @@ export function presetCheck(r, done) {
 
 export const routes = {standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
 export const modes = { low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
-export const protectionNames = { check:'仅统计', normal:'标准保护', strong:'加强保护' };
+export const protectionNames = { check:'仅统计', normal:'标准保护', strong:'加强保护', full:'完整保护' };
+
+// Only report on a measured, unambiguous visible section. The caller supplies
+// the final response status so truncated replies cannot be counted as passing.
+export function fullReport(r, status) {
+    if (!r.protect || r.protection !== 'full' || r.ambiguous || r.malformed || r.chars == null) return null;
+    const amount = (r.sections > 1 ? r.sections + ' 段合计 ' : '') + r.chars + (r.words ? ' / ' + r.words : '') + ' 字';
+    const percent = r.words > 0 ? Math.min(100, Math.floor(1000 * r.chars / r.words) / 10) : null;
+    const closed = r.closed ? '标签已闭合' : '缺少闭合标签';
+    const result = status !== '已完成' ? (status === '达到输出上限' ? '可能截断' : '回复未确认完整')
+        : !r.chars ? '段落为空' : r.chars < r.words ? '还差 ' + (r.words - r.chars) + ' 字'
+        : r.words ? '字数达标' : '';
+    return {amount, percent, detail:[closed, result].filter(Boolean).join(' · '),
+        passed:status === '已完成' && !!r.closed && r.chars > 0 && r.chars >= r.words};
+}
 export function strategy(row) {
     const target = row.target == null ? '' : ' ' + row.target;
     const expected = row.protect ? ' · ' + (protectionNames[row.protection] || '保护') + ' · ' + (row.words || '仅标签') + (row.words ? ' 字' : '') : '';

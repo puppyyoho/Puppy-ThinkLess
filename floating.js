@@ -1,4 +1,4 @@
-import { mountSayings } from './sayings.js?v=2.1.1';
+import { mountSayings } from './sayings.js?v=2.2.0';
 
 export const displayName = 'Puppy ThinkLess · 嘎嘎烧烤';
 
@@ -19,7 +19,7 @@ export function mountFloating(host, root) {
     const key = 'puppyThinkLess.launcher.v1';
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
     let prefs = {};
-    try { prefs = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem('puppyThinkLess.beta.launcher.v21') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v2')) || {}; } catch {}
+    try { prefs = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem('puppyThinkLess.beta.launcher.v22') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v21') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v2')) || {}; } catch {}
     if (typeof prefs !== 'object' || Array.isArray(prefs)) prefs = {};
     const save = () => { try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {} };
     const menu = document.createElement('div');
