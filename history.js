@@ -1,5 +1,5 @@
-import { phase, fragmentEstimate } from './core.js?v=2.2.0';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport, cacheReport } from './insights.js?v=2.2.0';
+import { phase, fragmentEstimate } from './core.js?v=2.2.1';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.2.1';
 
 const key = 'puppyThinkLess.stats.v1';
 const limit = 50;
@@ -11,7 +11,6 @@ export function snapshot(r, duration) {
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
-        ...(r.cache ? {cache:{input:r.cache.input, hit:r.cache.hit, ...(r.cache.fromDetails ? {fromDetails:true} : {})}} : {}),
         fragmentEstimate: fragmentEstimate(r),
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
@@ -20,7 +19,7 @@ export function snapshot(r, duration) {
     };
 }
 
-export function historyPanel(root, onDelete, showCache = () => false) {
+export function historyPanel(root, onDelete) {
     const find = s => root.querySelector(s);
     const list = find('[data-list]');
     const opener = find('[data-history]');
@@ -99,12 +98,6 @@ export function historyPanel(root, onDelete, showCache = () => false) {
             const delivery = document.createElement('small');
             delivery.textContent = '响应头 ' + measured(row.headersAt) + ' · 首块 ' + measured(row.packetAt) + ' · 显示 ' + measured(row.displayAt);
             item.append(line,stat,metrics);
-            if (row.cache && showCache()) {
-                const {label,rate,detail} = cacheReport(row.cache);
-                const cacheLine = document.createElement('small');
-                cacheLine.textContent = ['缓存命中 ' + label,rate,detail].filter(Boolean).join(' · ');
-                item.append(cacheLine);
-            }
             if (row.route) item.append(delivery);
             item.append(extra);
             list.append(item);

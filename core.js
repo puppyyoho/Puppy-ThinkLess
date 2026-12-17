@@ -1,7 +1,7 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
-    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', cacheStats:false,
+    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal',
 };
 
 export function modelFamily(model) {
@@ -372,24 +372,8 @@ function count(...values) {
     }
 }
 
-// A Vertex breakdown is one snapshot. Never count prompt details as cache
-// hits, or silently sum an empty, partially invalid or duplicated breakdown.
-function modalityTotal(details) {
-    if (!Array.isArray(details) || !details.length) return;
-    let total = 0;
-    const seen = new Set();
-    for (const part of details) {
-        const n = count(part?.tokenCount, part?.token_count);
-        if (n == null || seen.has(part.modality)) return;
-        seen.add(part.modality);
-        total += n;
-    }
-    return count(total);
-}
-
 function collectUsage(data, r) {
     // Counters are snapshots. A relay may send both OpenAI and Gemini metadata.
-    let input, hit, cacheDetails;
     for (const source of [data, data?.response, data?.interaction]) {
         if (!source) continue;
         const u = source.usage;
@@ -397,17 +381,6 @@ function collectUsage(data, r) {
         if (total != null) r.total = total;
         for (const m of [source.usageMetadata, source.usage_metadata, u?.usageMetadata, u?.usage_metadata, u]) {
             if (!m || typeof m !== 'object') continue;
-            if (r.cache) {
-                // Prefer native metadata when a gateway duplicates it in usage.
-                // Each reported value is a snapshot, never a per-chunk increment.
-                input ??= count(m.promptTokenCount, m.prompt_token_count, m.prompt_tokens, m.input_tokens,
-                    m.promptTokens, m.inputTokens);
-                hit ??= count(m.cachedContentTokenCount, m.cached_content_token_count,
-                    m.prompt_tokens_details?.cached_tokens, m.input_tokens_details?.cached_tokens,
-                    m.promptTokensDetails?.cachedTokens, m.inputTokensDetails?.cachedTokens,
-                    m.cached_tokens, m.prompt_cache_hit_tokens);
-                if (hit == null) cacheDetails ??= modalityTotal(m.cacheTokensDetails ?? m.cache_tokens_details);
-            }
             const n = count(m.completion_tokens_details?.reasoning_tokens, m.output_tokens_details?.reasoning_tokens,
                 m.completionTokensDetails?.reasoningTokens, m.outputTokensDetails?.reasoningTokens,
                 m.completion_tokens_details?.thinking_tokens, m.output_tokens_details?.thinking_tokens,
@@ -417,14 +390,6 @@ function collectUsage(data, r) {
             const candidates = count(m.candidatesTokenCount, m.candidates_token_count);
             if (candidates != null) r.candidates = candidates;
         }
-    }
-    if (input != null) r.cache.input = input;
-    if (hit != null) {
-        r.cache.hit = hit;
-        delete r.cache.fromDetails;
-    } else if (cacheDetails != null && (r.cache.hit == null || r.cache.fromDetails)) {
-        r.cache.hit = cacheDetails;
-        r.cache.fromDetails = true;
     }
 }
 

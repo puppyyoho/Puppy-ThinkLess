@@ -3,22 +3,6 @@ const timingFields = [
     ['首个推理片段','reasoningAt'], ['正文首字','first'], ['酒馆正文出现','displayAt'],
 ];
 export const time = n => Number.isFinite(n) ? n.toFixed(2) + ' s' : '—';
-const tokenFormat = new Intl.NumberFormat('en-US');
-export function cacheReport(cache, done = true) {
-    const input = cache?.input, hit = cache?.hit;
-    const valid = n => Number.isSafeInteger(n) && n >= 0;
-    const total = valid(input) ? '输入 ' + tokenFormat.format(input) : '';
-    if (!valid(hit)) return {label:done ? '接口未返回命中量' : '等待回传', detail:total};
-    const label = tokenFormat.format(hit) + ' tokens' + (cache.fromDetails ? '（分项合计）' : '');
-    if (!valid(input)) return {label,detail:done ? '缺少输入总量' : '等待输入总量'};
-    if (hit > input) return {label,detail:total + ' · 回传数值不一致'};
-    const detail = total + ' · 未命中 ' + tokenFormat.format(input - hit);
-    if (!input) return {label,detail};
-    const percent = 100 * hit / input;
-    const rate = percent > 0 && percent < 0.1 ? '<0.1%' : percent < 100 && percent > 99.9 ? '>99.9%'
-        : Number(percent.toFixed(1)) + '%';
-    return {label,detail,percent,rate};
-}
 export function mountTimings(root) {
     const box = root.querySelector('[data-timing]');
     const fields = timingFields.map(([name,key]) => {
