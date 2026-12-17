@@ -1,4 +1,4 @@
-# Puppy ThinkLess 2.1.0
+# Puppy ThinkLess · 嘎嘎烧烤 2.1.0
 
 SillyTavern 的 Gemini 4 Neon 和 Carbon 思考调节面板。适用于「聊天补全 → 自定义（兼容 OpenAI）」与 Google Vertex AI。
 

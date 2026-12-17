@@ -1,7 +1,7 @@
 import { yaml } from '/lib.js';
 import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.1.0';
 import { scan, mountTimings, observeDisplay, presetCheck, routes, protectionNames } from './insights.js?v=2.1.0';
-import { mountFloating } from './floating.js?v=2.1.0';
+import { displayName, mountFloating } from './floating.js?v=2.1.0-gaga';
 
 import { snapshot, historyPanel } from './history.js?v=2.1.0';
 import { stallGuard, trackOutput } from './resume.js?v=2.1.0';
@@ -39,7 +39,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.1.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.1.0-gaga', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -47,13 +47,27 @@ panel.innerHTML = `
  </div>
  <div data-quote><b></b><span></span></div>
 </div>
-<button class="ball puppy-art" type="button" aria-label="Puppy ThinkLess，点开面板，拖动可移动" title="Puppy ThinkLess · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
+<button class="ball puppy-art" type="button" aria-label="${displayName}，点开面板，拖动可移动" title="${displayName} · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
  <img alt="" src="${puppy}" draggable="false"><i></i>
 </button>
-<section id="puppy-panel" role="dialog" aria-label="Puppy ThinkLess" hidden>
+<section id="puppy-panel" role="dialog" aria-label="${displayName}" hidden>
  <header>
   <div class="brand">Puppy <em>ThinkLess</em></div>
-  <div class="subtitle"><span class="eq"><i></i><i></i><i></i><i></i><i></i></span>2.1 · Neon / Carbon</div>
+  <div class="subtitle" title="Neon / Carbon">
+   <span class="bbq">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#713834" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+     <g transform="rotate(42 12 12)">
+      <path d="M12 -1v26" stroke-width="2"/>
+      <rect x="7" y="1" width="10" height="6.5" rx="2.5" fill="#fa967e"/>
+      <rect x="7.5" y="7.5" width="9" height="4" rx="1.8" fill="#94c8a2"/>
+      <rect x="6.5" y="11.5" width="11" height="7" rx="2.5" fill="#ffbf61"/>
+      <path d="M10 1v2m3-2v2m-3 8.5V14m3-2.5V14"/>
+     </g>
+     <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
+    </svg>嘎嘎烧烤
+   </span>
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.1
+  </div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
    <button class="icon" data-pin aria-label="固定面板" title="固定面板" aria-pressed="false">${icon('<path d="m15 3 6 6-2.5 1.5-4 4-.5 4-8.5-8.5 4-.5 4-4Z M9.5 14.5 3 21"/>',17)}</button>
