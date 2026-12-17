@@ -1,3 +1,5 @@
+import { mountSayings } from './sayings.js?v=1.6.0';
+
 // Position and size are local to this browser.
 export function mountFloating(host, root) {
     const find = selector => root.querySelector(selector);
@@ -36,10 +38,12 @@ export function mountFloating(host, root) {
     container?.append(menu);
     const vv = window.visualViewport;
     liveToggle.checked = prefs.live !== false;
+    const sayings = mountSayings(root, prefs, save);
     let stats = null;
     let hideTimer;
     liveToggle.onchange = () => {
         prefs.live = liveToggle.checked;
+        sayings.sync();
         save();
         place();
     };
@@ -85,6 +89,7 @@ export function mountFloating(host, root) {
         const open = !!stats && !pill.hidden;
         pill.classList.toggle('open', open);
         if (!open) {
+            sayings.reset();
             delete host.dataset.live;
             return;
         }
@@ -191,7 +196,9 @@ export function mountFloating(host, root) {
     };
     launch.onclick = () => toggle(true);
     reset.onclick = () => {
-        prefs = {size: prefs.size, live: liveToggle.checked};
+        delete prefs.x;
+        delete prefs.y;
+        prefs.hidden = false;
         visible.checked = true;
         ball.hidden = false;
         toggle(false);
@@ -230,6 +237,7 @@ export function mountFloating(host, root) {
                 if (previous?.detail !== next.detail) liveDetail.textContent = next.detail;
             }
             if (previous?.tone !== next?.tone) placePill(placeBall());
+            sayings.tick(next && !done && !pill.hidden && next.tone !== 'paused' && next.label !== '收尾中');
             if (done) hideTimer = setTimeout(() => {
                 stats = null;
                 pill.classList.remove('open');

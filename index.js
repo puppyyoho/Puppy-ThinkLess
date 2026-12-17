@@ -1,9 +1,9 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats } from './core.js?v=1.5.1';
-import { mountFloating } from './floating.js?v=1.5.1';
+import { defaults, normalize, matches, modelFamily, prepare, instruction, readUsage, phase, compare, fragmentEstimate, liveStats } from './core.js?v=1.6.0';
+import { mountFloating } from './floating.js?v=1.6.0';
 
-import { snapshot, historyPanel } from './history.js?v=1.5.1';
-import { stallGuard, trackOutput } from './resume.js?v=1.5.1';
+import { snapshot, historyPanel } from './history.js?v=1.6.0';
+import { stallGuard, trackOutput } from './resume.js?v=1.6.0';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -21,10 +21,13 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=1.5.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=1.6.0', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
- <b data-live-label></b><span data-live-time></span>
- <span data-live-key></span><span data-live-detail></span>
+ <div data-metrics>
+  <b data-live-label></b><span data-live-time></span>
+  <span data-live-key></span><span data-live-detail></span>
+ </div>
+ <div data-quote><b></b><span></span></div>
 </div>
 <button class="ball puppy-art" type="button" aria-label="Puppy ThinkLess，点开面板，拖动可移动" title="Puppy ThinkLess · 点开 / 拖动" aria-controls="puppy-panel" aria-expanded="false">
  <img alt="" src="${puppy}" draggable="false"><i></i>
@@ -84,13 +87,29 @@ panel.innerHTML = `
    </div>
    <label class="switch">悬浮球实时胶囊<input type="checkbox" role="switch" data-live-toggle></label>
    <small>开启用量统计后，生成时展开，结束 5 秒后收起。≈ 表示估算。</small>
+   <div data-sayings-group>
+    <label class="switch">小狗碎碎念<input type="checkbox" role="switch" data-sayings></label>
+    <div data-frequency>
+     <div class="nums" role="group" aria-label="碎碎念频率">
+      <button type="button" data-rate="rare">偶尔</button>
+      <button type="button" data-rate="normal">适中</button>
+      <button type="button" data-rate="often">话痨</button>
+     </div>
+     <div class="line"><small data-interval></small><button type="button" data-custom-open aria-expanded="false" aria-controls="pt-editor">自己写</button></div>
+     <div id="pt-editor" data-custom-editor hidden>
+      <label for="pt-sayings">每行一条，用 / 分成上下两句，每句最多 8 字。</label>
+      <textarea id="pt-sayings" rows="3" placeholder="今天的抱抱/还剩好多库存" maxlength="5000" spellcheck="false"></textarea>
+      <small role="status" data-custom-feedback>自动保存在本机，与内置语录随机混播。</small>
+     </div>
+    </div>
+   </div>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
    <small>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
    <label class="alias">额外匹配的模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v1.5.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v1.6.0</small>
   </details>
  </main>
  <section data-archive hidden>

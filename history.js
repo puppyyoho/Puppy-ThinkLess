@@ -1,4 +1,4 @@
-import { phase, fragmentEstimate } from './core.js?v=1.5.1';
+import { phase, fragmentEstimate } from './core.js?v=1.6.0';
 
 const key = 'puppyThinkLess.stats.v1';
 const limit = 50;
