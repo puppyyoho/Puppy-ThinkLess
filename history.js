@@ -1,17 +1,24 @@
-import { phase, fragmentEstimate } from './core.js?v=2.3.0';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.3.0';
+import { fingerprint } from './profiles.js?v=2.6.0';
+import { showAdvice } from './advice.js?v=2.6.0';
+import { phase, fragmentEstimate } from './core.js?v=2.6.0';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.6.0';
 
-const key = 'puppyThinkLess.stats.v1';
+import { copyDiagnosis, summarize } from './reports.js?v=2.6.0';
+
+const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
 const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 
 // Never spread a request or response into storage. Save only explicit metrics.
 export function snapshot(r, duration) {
     return {
+        profileId:r.profileId, channelId:r.channelId,
+        tagId:r.protect ? fingerprint(r.tagMode==='manual' ? r.tagName : 'auto:'+JSON.stringify(r.tagOptions || [])) : undefined,
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
+        outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent,
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
         protect: !!r.protect, malformed: !!r.malformed, ambiguous: !!r.ambiguous, stream: !!r.stream, route: r.route,
@@ -19,7 +26,26 @@ export function snapshot(r, duration) {
     };
 }
 
-export function historyPanel(root, onDelete) {
+function priorHistory() {
+    function read(name) {
+        try { return JSON.parse(localStorage.getItem(name)); } catch { return null; }
+    }
+    const beta = read('puppyThinkLess.beta.stats.v24');
+    const stable = read('puppyThinkLess.stats.v1');
+    const byId = new Map();
+    const fields = Object.keys(snapshot({},0));
+    for (const source of [stable,beta?.rows]) {
+        if (!Array.isArray(source)) continue;
+        for (const row of source) {
+            if (typeof row?.id !== 'string' || !Number.isFinite(row.duration)) continue;
+            byId.set(row.id,Object.fromEntries(fields.filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]])));
+        }
+    }
+    const rows = [...byId.values()].sort((a,b)=>b.at-a.at);
+    return {rows:rows.slice(0,limit),previous:summarize(rows.slice(limit),beta?.previous || {})};
+}
+
+export function historyPanel(root, onDelete, profile) {
     const find = s => root.querySelector(s);
     const list = find('[data-list]');
     const opener = find('[data-history]');
@@ -29,12 +55,16 @@ export function historyPanel(root, onDelete) {
     let cache = [];
     let persistent = true;
     let confirmTimer;
-    let comparing = false;
+    let tab = 'recent';
+    let previous = {};
 
     function read() {
         if (!persistent) return cache;
         try {
-            const saved = JSON.parse(localStorage.getItem(key) || '[]');
+            const raw = localStorage.getItem(key);
+            const stored = raw === null ? priorHistory() : JSON.parse(raw);
+            previous = stored.previous || {};
+            const saved = stored.rows || [];
             if (Array.isArray(saved)) cache = saved.filter(x => x && typeof x.id === 'string' && Number.isFinite(x.duration)).slice(0, limit);
         } catch { persistent = false; }
         return cache;
@@ -48,8 +78,9 @@ export function historyPanel(root, onDelete) {
         const rows = read();
         disarm();
         opener.textContent = '记录 · ' + rows.length;
-        clear.disabled = !rows.length;
-        find('[data-recent]').setAttribute('aria-pressed', String(!comparing));
+        clear.disabled = !rows.length && !Object.values(previous).some(day => day.count);
+        const comparing = tab === 'compare';
+        find('[data-recent]').setAttribute('aria-pressed', String(tab === 'recent'));
         find('[data-compare]').setAttribute('aria-pressed', String(comparing));
         const comparable = comparing ? rows.filter(row => row.route) : [];
         note.textContent = comparing && !comparable.length ? '暂无可对比的记录。生成一条新回复后再来看看。' :
@@ -57,6 +88,11 @@ export function historyPanel(root, onDelete) {
             !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
+        find('[data-advice]').setAttribute('aria-pressed',String(tab==='advice'));
+        if (tab==='advice') {
+            note.textContent='基于本机最近 50 条生成记录 · 仅供参考，不自动切换';
+            return showAdvice(list,rows,profile());
+        }
         if (comparing) return renderComparison(list, comparable);
         for (const row of rows) {
             const item = document.createElement('article');
@@ -100,14 +136,19 @@ export function historyPanel(root, onDelete) {
             item.append(line,stat,metrics);
             if (row.route) item.append(delivery);
             item.append(extra);
+            const copy = document.createElement('button');
+            copy.textContent = '复制诊断';
+            copy.onclick = () => copyDiagnosis(copy,row);
+            item.append(copy);
             list.append(item);
         }
     }
-    function write(rows) {
+    function write(rows, clearAll = false) {
         cache = rows.slice(0, limit);
+        previous = clearAll ? {} : summarize(rows.slice(limit),previous);
         try {
-            if (cache.length) localStorage.setItem(key, JSON.stringify(cache));
-            else localStorage.removeItem(key);
+            // An empty release history must not import older rows again on reload.
+            localStorage.setItem(key, JSON.stringify({rows:cache,previous}));
         } catch { persistent = false; }
         render();
     }
@@ -118,13 +159,14 @@ export function historyPanel(root, onDelete) {
         else disarm();
         card.scrollTop = 0;
     }
-    opener.onclick = () => { comparing = false; show(true); };
-    find('[data-recent]').onclick = () => { comparing = false; render(); };
-    find('[data-compare]').onclick = () => { comparing = true; render(); };
+    opener.onclick = () => { tab = 'recent'; show(true); };
+    find('[data-recent]').onclick = () => { tab = 'recent'; render(); };
+    find('[data-compare]').onclick = () => { tab = 'compare'; render(); };
+    find('[data-advice]').onclick = () => { tab='advice'; render(); };
     find('[data-back]').onclick = () => show(false);
     clear.onclick = () => {
         if (confirmTimer) {
-            write([]);
+            write([],true);
             onDelete(null);
         } else {
             clear.textContent = '再次点击清空';

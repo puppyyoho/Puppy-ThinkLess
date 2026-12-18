@@ -478,6 +478,15 @@ export function countPreset(r, text) {
     else delete r.tag;
 }
 
+// Count visible text incrementally, including markup split across stream frames.
+export function countOutput(r, text, done = false) {
+    const value = (r.partialTag || '') + text;
+    const tail = done ? null : value.match(/<\/?(?:[\p{L}_][^<>\n]{0,220})?$/u);
+    r.partialTag = tail?.[0] || '';
+    const plain = value.slice(0, value.length - r.partialTag.length).replace(/<\/?[\p{L}_][^<>\n]{0,220}>/gu, '');
+    r.outputChars += plain.match(/[\p{L}\p{N}]/gu)?.length || 0;
+}
+
 export function collect(data, r, elapsed) {
     collectUsage(data, r);
     const choice = data?.choices?.[0];
@@ -488,6 +497,7 @@ export function collect(data, r, elapsed) {
     const content = delta?.content ?? choice?.message?.content ?? choice?.text ??
         parts.filter(part => !part.thought).map(part => part.text || '').join('');
     if (r.words > 0 || r.protect || r.watch) countPreset(r, content);
+    if (r.outputChars != null && typeof content === 'string' && content) countOutput(r, content);
     if (r.outputUnits != null && typeof content === 'string' && content) r.outputUnits += textUnits(content);
     if (r.watch && typeof content === 'string' && content.length) {
         r.received = (r.received || 0) + content.length;
@@ -609,6 +619,7 @@ function shortTokens(exact, estimate) {
 }
 
 export function liveStats(r, now, done) {
+    const elapsed = now;
     const local = r.first == null && r.localAt != null;
     const writing = r.first != null || local;
     const thinking = !writing && r.reasoningAt != null;
@@ -642,7 +653,12 @@ export function liveStats(r, now, done) {
         detail = output;
         now = gap;
     }
-    return {label, time: shortTime(now, true), key, detail, tone};
+    const span = elapsed-(r.first ?? r.localAt);
+    const chars = r.outputChars || 0;
+    const metrics = {elapsed:shortTime(elapsed,true),first:'首'+(local?'≈':'')+first,
+        chars:(chars>=10000 ? (chars/10000).toFixed(1)+'万' : chars)+'字',tokens:output.replace(' T','T'),
+        speed:span>=1 && chars && r.stream ? Math.round(chars/span)+'字/s' : '—字/s'};
+    return {label, time: shortTime(now, true), key, detail, tone,metrics};
 }
 
 export function compare(r, done) {
