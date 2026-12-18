@@ -1,5 +1,5 @@
-import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.5.0-beta.2';
-import { countOutput } from './core.js?v=2.5.0-beta.2';
+import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.5.0-beta.3';
+import { countOutput } from './core.js?v=2.5.0-beta.3';
 
 const gap = 15*60000;
 export function timestamp(value) {
@@ -34,7 +34,48 @@ export function sources(ctx) {
     return [...list.values()];
 }
 
-// Each scan has its own temporary fingerprints. Only daily aggregates leave this collector.
+export async function readArchive(ctx,signal,path,body) {
+    signal.throwIfAborted();
+    const response = await fetch('/api/'+path,{method:'POST',headers:ctx.getRequestHeaders(),
+        body:JSON.stringify(body),signal,mode:'same-origin',redirect:'error'});
+    if (!response.ok) throw Error('read');
+    const data = await response.json();
+    if (path === 'chats/group/info' && data?.file_name) return data;
+    if (!Array.isArray(data)) {
+        if (path === 'characters/chats' && data?.error === true) return [];
+        throw Error('format');
+    }
+    return data;
+}
+
+// Only numeric measurements and opaque identifiers may enter the sync index.
+export function fileFacts() {
+    const points = [];
+    let invalid = 0, first = true;
+    function add(m) {
+        if (!m || m.is_system || typeof m.is_user !== 'boolean' || typeof m.mes !== 'string' || !m.mes.trim()) return;
+        const start = timestamp(m.gen_started), end = timestamp(m.gen_finished);
+        const greeting = first && !m.is_user && !Number.isFinite(start) && !Number.isFinite(end);
+        first = false;
+        if (greeting) return;
+        let at = timestamp(m.send_date);
+        if (!Number.isFinite(at)) at = Number.isFinite(end) ? end : start;
+        if (!Number.isFinite(at) || at <= 0) { invalid++; points.push(null); return; }
+        const key = identity(false,m.mes);
+        if (m.is_user) { points.push([at,key,1]); return; }
+        const counter = {outputChars:0};
+        countOutput(counter,m.mes,true);
+        const extra = m.extra || {};
+        const u = extra.usage;
+        const thoughts = u?.completion_tokens_details?.reasoning_tokens ?? u?.output_tokens_details?.reasoning_tokens
+            ?? extra.usageMetadata?.thoughtsTokenCount ?? extra.reasoning_tokens;
+        const tokens = u?.completion_tokens ?? u?.output_tokens ?? extra.usageMetadata?.candidatesTokenCount;
+        const safe = n => Number.isSafeInteger(n) && n>=0 ? n : null;
+        points.push([at,key,0,counter.outputChars,safe(start),safe(end),safe(thoughts),safe(tokens)]);
+    }
+    return {add, result:()=>({points,invalid})};
+}
+
 export function collector(id, cutoff) {
     const days = new Map(), seen = new Set(), spans = [];
     let invalid = 0, duplicates = 0;
@@ -43,41 +84,32 @@ export function collector(id, cutoff) {
         return days.get(day);
     }
     function addFile(messages) {
-        let previous, first = true;
-        for (const m of messages) {
-            if (!m || m.is_system || typeof m.is_user !== 'boolean' || typeof m.mes !== 'string' || !m.mes.trim()) continue;
-            const start = timestamp(m.gen_started), end = timestamp(m.gen_finished);
-            const greeting = first && !m.is_user && !Number.isFinite(start) && !Number.isFinite(end);
-            first = false;
-            if (greeting) continue;
-            let at = timestamp(m.send_date);
-            if (!Number.isFinite(at)) at = Number.isFinite(end) ? end : start;
-            if (!Number.isFinite(at) || at <= 0) { invalid++; previous = undefined; continue; }
-            if (at >= cutoff) { previous = undefined; continue; }
-            const generated = !m.is_user && start > 0 && end >= start && end-start <= 6*3600000 && end < cutoff;
+        const facts = fileFacts();
+        for (const m of messages) facts.add(m);
+        addFacts(facts.result());
+    }
+    function addFacts(file) {
+        invalid += file.invalid;
+        let previous;
+        for (const point of file.points) {
+            if (!point || point[0]>=cutoff) { previous = undefined; continue; }
+            const [at,hash,user,chars,start,end,thoughts,tokens] = point;
+            const generated = !user && start > 0 && end >= start && end-start <= 6*3600000 && end < cutoff;
             const begin = generated ? Math.min(at,start) : at;
             const finish = generated ? Math.max(at,end) : at;
-            // Join nearby turns only within one chat, then union overlapping branches.
             if (previous && begin > previous && begin-previous <= gap) spans.push([previous,begin]);
             if (generated && end > start) spans.push([start,end]);
             previous = finish;
-            const key = at+'|'+Number(m.is_user)+'|'+identity(false,m.mes);
+            const key = at+'|'+user+'|'+hash;
             if (seen.has(key)) { duplicates++; continue; }
             seen.add(key);
             const day = entry(dayKey(new Date(at)));
-            if (m.is_user) { day.sent++; continue; }
+            if (user) { day.sent++; continue; }
             day.replies++;
-            const counter = {outputChars:0};
-            countOutput(counter,m.mes,true);
-            day.chars += counter.outputChars;
+            day.chars += chars;
             if (generated) { day.genMs += end-start; day.genCount++; }
-            const extra = m.extra || {};
-            const u = extra.usage;
-            const thoughts = u?.completion_tokens_details?.reasoning_tokens ?? u?.output_tokens_details?.reasoning_tokens
-                ?? extra.usageMetadata?.thoughtsTokenCount ?? extra.reasoning_tokens;
-            const tokens = u?.completion_tokens ?? u?.output_tokens ?? extra.usageMetadata?.candidatesTokenCount;
-            if (Number.isSafeInteger(thoughts) && thoughts >= 0) { day.thoughtTokens += thoughts; day.thoughtSamples++; }
-            if (Number.isSafeInteger(tokens) && tokens >= 0) { day.tokens += tokens; day.measured++; }
+            if (thoughts != null) { day.thoughtTokens += thoughts; day.thoughtSamples++; }
+            if (tokens != null) { day.tokens += tokens; day.measured++; }
         }
     }
     function finish() {
@@ -92,25 +124,13 @@ export function collector(id, cutoff) {
         }
         return {rows:[...days.values()],invalid,duplicates};
     }
-    return {addFile,finish};
+    return {addFile,addFacts,finish};
 }
 
 export async function scanHistory(ctx, list, signal, progress) {
     const cutoff = new Date().setHours(0,0,0,0);
     const rows = [];
     const info = {files:0,failed:0,invalid:0,duplicates:0,empty:0};
-    async function read(path,body) {
-        signal.throwIfAborted();
-        const response = await fetch('/api/'+path,{method:'POST',headers:ctx.getRequestHeaders(),
-            body:JSON.stringify(body),signal,mode:'same-origin',redirect:'error'});
-        if (!response.ok) throw Error('read');
-        const data = await response.json();
-        if (!Array.isArray(data)) {
-            if (path === 'characters/chats' && data?.error === true) return [];
-            throw Error('format');
-        }
-        return data;
-    }
     for (const [i,person] of list.entries()) {
         const label = (i+1)+' / '+list.length+' · '+person.name;
         signal.throwIfAborted();
@@ -118,13 +138,13 @@ export async function scanHistory(ctx, list, signal, progress) {
         const gather = collector(person.id,cutoff);
         try {
             const avatar_url = person.avatar;
-            const files = person.group ? person.files : (await read('characters/chats',{avatar_url,simple:true}))
+            const files = person.group ? person.files : (await readArchive(ctx,signal,'characters/chats',{avatar_url,simple:true}))
                 .map(f=>f.file_id || f.file_name?.replace(/\.jsonl$/i,''));
             if (!files.length) info.empty++;
             for (const [j,file] of [...new Set(files)].entries()) {
                 if (!file) throw Error('file');
                 progress(label+' · 档案 '+(j+1)+' / '+files.length);
-                const messages = person.group ? await read('chats/group/get',{id:file}) : await read('chats/get',{avatar_url,file_name:file});
+                const messages = person.group ? await readArchive(ctx,signal,'chats/group/get',{id:file}) : await readArchive(ctx,signal,'chats/get',{avatar_url,file_name:file});
                 signal.throwIfAborted();
                 if (!messages.length) throw Error('missing archive');
                 gather.addFile(messages);

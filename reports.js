@@ -1,4 +1,4 @@
-import { routes, modes, protectionNames, time } from './insights.js?v=2.5.0-beta.2';
+import { routes, modes, protectionNames, time } from './insights.js?v=2.5.0-beta.3';
 
 const number = n => Number.isFinite(n) ? n : '—';
 const pick = (table, key) => Object.hasOwn(table, key) ? table[key] : '—';
@@ -11,7 +11,7 @@ export function diagnosis(row) {
     const status = statuses.includes(row.status) || /^HTTP \d{3}$/.test(row.status) ? row.status : '—';
     const family = ['Neon','Carbon'].includes(row.family) ? row.family : '自定义';
     if (row.idle) return [
-        'Puppy ThinkLess 2.5.0-beta.2 · 暂无本轮数据',
+        'Puppy ThinkLess 2.5.0-beta.3 · 暂无本轮数据',
         family + (row.vertex ? ' · Vertex AI' : ' · OpenAI 兼容'),
         '统计开关 ' + (row.monitor ? '开' : '关'),
         '思考控制 ' + (row.mode === 'off' ? '关闭' : pick(modes,row.mode)),
@@ -21,7 +21,7 @@ export function diagnosis(row) {
     const usage = row.thoughts == null ? '未收到分项' : number(row.thoughts) + ' tokens';
     const tag = row.ambiguous ? '多标签' : row.malformed ? '嵌套异常' : row.chars == null ? '未识别' : row.closed ? '已闭合' : '未闭合';
     return [
-        'Puppy ThinkLess 2.5.0-beta.2 · ' + status,
+        'Puppy ThinkLess 2.5.0-beta.3 · ' + status,
         [family, row.vertex ? 'Vertex AI' : 'OpenAI 兼容', row.stream ? '流式' : '非流式'].join(' · '),
         '思考控制 ' + pick(modes,row.mode) + (row.target == null ? '' : ' · 软目标 ' + number(row.target)),
         '本地请求 ' + pick(routes,row.route) + (['standard','vertex','google'].includes(row.route) ? ' LOW' : ''),

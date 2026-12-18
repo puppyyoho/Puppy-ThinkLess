@@ -1,6 +1,7 @@
-import { identity, period, stats, dayKey, validateBackup } from './journal.js?v=2.5.0-beta.2';
+import { identity, period, stats, dayKey, validateBackup } from './journal.js?v=2.5.0-beta.3';
 
-import { sources, scanHistory, milestones } from './backfill.js?v=2.5.0-beta.2';
+import { mountSync } from './auto-sync.js?v=2.5.0-beta.3';
+import { sources, scanHistory, milestones } from './backfill.js?v=2.5.0-beta.3';
 
 const num = n => n.toLocaleString('zh-CN');
 const mmdd = day => Number(day.slice(5,7))+'月'+Number(day.slice(8))+'日';
@@ -90,7 +91,7 @@ function backup(rows) {
     setTimeout(()=>URL.revokeObjectURL(link.href),30000);
 }
 
-export function mountJournal(root,activity,context) {
+export function mountJournal(root,activity,context,namespace) {
     const find = s => root.querySelector(s);
     const page = find('[data-journal]');
     const card = find('#puppy-panel');
@@ -99,12 +100,36 @@ export function mountJournal(root,activity,context) {
     const gear = find('[data-journal-gear]');
     let mode = 'day', date = new Date(), selected, manage = false, source, scroll, seq = 0;
     let scanning = false;
-    let scan;
+    let scan, invite = false;
+    const sync = mountSync(context,activity,namespace,(message,refresh)=>{
+        const status = find('[data-sync-status]');
+        if (status) status.textContent = message;
+        if (refresh && !page.hidden && !manage && !scanning) render();
+    });
+    function syncInfo() {
+        const status = el('small','jr-sync-status',sync.status);
+        status.dataset.syncStatus = '';
+        status.setAttribute('role','status');
+        return status;
+    }
+    function offer() {
+        const box = el('div','jr-offer');
+        box.append(el('b','','自动同步历史统计？'),
+            el('small','','开启后，小狗会在空闲时读取所有角色和群聊的旧档案，补到昨天。只在本机保存统计和同步索引，不保存聊天原文。'));
+        const actions = el('div','jr-tools');
+        for (const [name,value] of [['暂不开启',false],['开启同步',true]]) {
+            actions.append(button(name,()=>{invite=false; sync.set(value); render();}));
+        }
+        box.append(actions);
+        return box;
+    }
     function stopScan() {
         scan?.abort();
         scan = null;
+        sync.hold(false);
     }
     function showScan(ctx) {
+        sync.hold(true);
         const entries = sources(ctx);
         const box = el('div','jr-options jr-scan');
         const subtitle = el('small','','仅在本机处理，补到昨天。已有实时记录的角色当天跳过，重复扫描更新已有历史统计。');
@@ -157,11 +182,16 @@ export function mountJournal(root,activity,context) {
             dismiss.textContent = '取消扫描';
             dismiss.onclick = () => job.abort();
             try {
-                const {rows,info} = await scanHistory(ctx,chosen,job.signal,text=>progress.textContent=text);
-                job.signal.throwIfAborted();
-                dismiss.disabled = true;
-                progress.textContent = '正在保存统计…';
-                const saved = rows.length ? await activity.backfill(rows,job.signal) : [];
+                const {rows,info,saved} = await sync.exclusive(job.signal,async()=>{
+                    const result = await scanHistory(ctx,chosen,job.signal,text=>progress.textContent=text);
+                    job.signal.throwIfAborted();
+                    dismiss.disabled = true;
+                    progress.textContent = '正在保存统计…';
+                    await sync.invalidate(chosen);
+                    job.signal.throwIfAborted();
+                    const saved = result.rows.length ? await activity.backfill(result.rows,job.signal) : [];
+                    return {...result,saved};
+                });
                 if (seq !== turn) return;
                 const latest = saved.reduce((key,r)=>r.day>key ? r.day : key,'');
                 const people = new Set(saved.map(r=>r.id)).size;
@@ -182,6 +212,7 @@ export function mountJournal(root,activity,context) {
                         selected = choice?.id || null;
                         date = new Date(latest+'T12:00:00');
                         mode = 'month';
+                        sync.hold(false);
                         scanning = manage = false;
                         render();
                     };
@@ -203,19 +234,28 @@ export function mountJournal(root,activity,context) {
         const toggle = el('input');
         toggle.type = 'checkbox';
         toggle.checked = activity.enabled;
-        toggle.onchange = () => { activity.enable(toggle.checked); render(); };
+        toggle.onchange = () => { activity.enable(toggle.checked); sync.changed(); render(); };
         label.append(toggle);
         box.append(label,el('small','','按本机日期统计所有模型。仅在聊天页处于前台时计时，无操作 5 分钟后暂停，生成期间继续计时。'));
         box.append(el('small','','统计独立保存在本机，只存角色标识和数字。备份不含正文、头像和角色名，导入后按本地角色卡关联。'));
+        const auto = el('label','switch','自动同步历史统计');
+        const autoToggle = el('input');
+        autoToggle.type = 'checkbox';
+        autoToggle.setAttribute('role','switch');
+        autoToggle.checked = sync.enabled;
+        autoToggle.onchange = ()=>{ invite=false; sync.set(autoToggle.checked); render(); };
+        auto.append(autoToggle);
+        box.append(auto,el('small','','启动时检查全部档案，切换聊天时优先同步当前角色。生成时暂停，关闭后清除本机同步索引，保留报告。'),syncInfo());
         box.append(button('导入历史聊天统计  ›',()=>{ scanning=true;render(); },'jr-import'));
         const note = el('small');
         note.setAttribute('role','status');
         const ask = (question,change) => {
-            note.replaceChildren(question);
+            note.replaceChildren(question+(sync.enabled ? ' 将同时关闭自动同步，避免重新导入。' : ''));
             const confirm = button('确认',async()=>{
                 confirm.disabled = true;
                 try {
-                    await activity.manage(change);
+                    if (sync.enabled) sync.set(false);
+                    await sync.exclusive(undefined,()=>activity.manage(change));
                     selected = null;
                     render();
                 } catch { note.textContent = '未能保存更改，请检查浏览器存储。'; }
@@ -287,7 +327,9 @@ export function mountJournal(root,activity,context) {
         const current = button(range.start.getFullYear()+'年 '+caption,()=>{date = new Date();render();});
         current.title = '回到本期';
         nav.append(prev,current,next);
+        if (invite) content.append(offer());
         content.append(tabs,nav);
+        if (sync.enabled) content.append(syncInfo());
         if (!activity.enabled) content.append(el('small','jr-notice','统计已暂停，可在右上角设置中开启。'));
         let rows;
         try { rows = selected ? await activity.read() : await activity.read(prior.days[0],range.days.at(-1)); }
@@ -388,7 +430,7 @@ export function mountJournal(root,activity,context) {
         if (source) source.hidden = false;
         card.scrollTop = scroll || 0;
     }
-    gear.onclick = () => { manage = !manage; render(); };
+    gear.onclick = () => { invite=false; manage = !manage; render(); };
     back.onclick = leave;
     for (const opener of root.querySelectorAll('[data-journal-open]')) opener.onclick = () => {
         source = opener.closest('main,[data-archive]');
@@ -396,6 +438,7 @@ export function mountJournal(root,activity,context) {
         source.hidden = true;
         activity.browsing(true);
         page.hidden = false;
+        invite = sync.prompt();
         selected = null;
         manage = false;
         mode = 'day';

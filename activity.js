@@ -1,5 +1,5 @@
-import { blank, dayKey, identity, intervals, openJournal, owner } from './journal.js?v=2.5.0-beta.2';
-import { countOutput } from './core.js?v=2.5.0-beta.2';
+import { blank, dayKey, identity, intervals, openJournal, owner } from './journal.js?v=2.5.0-beta.3';
+import { countOutput } from './core.js?v=2.5.0-beta.3';
 
 const idle = 5*60*1000;
 const heartbeat = 15000;
