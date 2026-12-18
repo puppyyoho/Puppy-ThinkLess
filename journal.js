@@ -36,6 +36,10 @@ export function blank(id, day) {
 
 export function combine(target, row) {
     for (const k of sums) target[k] += row[k] || 0;
+    if (row.historical === true) {
+        target.historical = true;
+        for (const k of ['genMs','genCount','thoughtTokens','thoughtSamples']) target[k] = (target[k] || 0) + (row[k] || 0);
+    }
     target.longest = Math.max(target.longest,row.longest || 0);
     row.hours?.forEach((n,i) => target.hours[i] += n);
     return target;
@@ -81,7 +85,9 @@ export function validateBackup(input) {
             seen.has(r.day+r.id) || ![...sums,'longest'].every(k=>valid(r[k])) ||
             !Array.isArray(r.hours) || r.hours.length !== 24 || !r.hours.every(valid) ||
             r.ms !== r.hours.reduce((a,b)=>a+b,0) || r.ms > 26*3600000 || r.longest > r.ms ||
-            r.complete > r.requests || r.measured > r.requests || r.samples > r.requests) throw Error();
+            r.complete > r.requests || r.measured > (r.historical === true ? r.replies : r.requests) || r.samples > r.requests ||
+            (r.historical === true && (!['genMs','genCount','thoughtTokens','thoughtSamples'].every(k=>valid(r[k])) ||
+              r.genCount > r.replies || r.thoughtSamples > r.replies))) throw Error();
         seen.add(r.day+r.id);
         return combine(blank(r.id,r.day),r);
     });
@@ -113,6 +119,28 @@ export function openJournal(namespace) {
             return transact(false, store => store.getAll(from ? IDBKeyRange.bound([from],[to,[]]) : undefined));
         },
         append(row) { return transact(true,store => add(store,row)); },
+        // Check for live data in the same transaction as the writes, including other tabs.
+        async backfill(rows,signal) {
+            const saved = [];
+            await transact(true,store=>{
+                const tx = store.transaction;
+                const abort = () => tx.abort();
+                signal?.throwIfAborted();
+                signal?.addEventListener('abort',abort,{once:true});
+                const cleanup = () => signal?.removeEventListener('abort',abort);
+                tx.addEventListener('complete',cleanup);
+                tx.addEventListener('abort',cleanup);
+                for (const row of rows) {
+                    const read = store.get([row.day,row.id]);
+                    read.onsuccess = () => {
+                        if (read.result && !read.result.historical) return;
+                        store.put(row);
+                        saved.push(row);
+                    };
+                }
+            });
+            return saved;
+        },
         replace(rows) {
             return transact(true,store => {
                 store.clear();

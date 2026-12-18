@@ -1,4 +1,6 @@
-import { identity, period, stats, dayKey, validateBackup } from './journal.js?v=2.5.0-beta.1';
+import { identity, period, stats, dayKey, validateBackup } from './journal.js?v=2.5.0-beta.2';
+
+import { sources, scanHistory, milestones } from './backfill.js?v=2.5.0-beta.2';
 
 const num = n => n.toLocaleString('zh-CN');
 const mmdd = day => Number(day.slice(5,7))+'月'+Number(day.slice(8))+'日';
@@ -96,6 +98,105 @@ export function mountJournal(root,activity,context) {
     const back = find('[data-journal-back]');
     const gear = find('[data-journal-gear]');
     let mode = 'day', date = new Date(), selected, manage = false, source, scroll, seq = 0;
+    let scanning = false;
+    let scan;
+    function stopScan() {
+        scan?.abort();
+        scan = null;
+    }
+    function showScan(ctx) {
+        const entries = sources(ctx);
+        const box = el('div','jr-options jr-scan');
+        const subtitle = el('small','','仅在本机处理，补到昨天。已有实时记录的角色当天跳过，重复扫描更新已有历史统计。');
+        const target = el('div','jr-target');
+        const search = el('input');
+        search.type = 'search';
+        search.placeholder = '搜索角色或群聊';
+        search.setAttribute('aria-label',search.placeholder);
+        const list = el('div','jr-sources');
+        const all = button('全部角色与群聊',()=>choose(null));
+        const launch = button('开始扫描',run,'jr-primary');
+        const dismiss = button('返回设置',leave);
+        const progress = el('div','jr-notice');
+        progress.hidden = true;
+        progress.setAttribute('role','status');
+        const rule = el('small','','只统计当前保留的消息，跳过开场白和其他候选。相邻消息间隔超过 15 分钟不计陪伴时长。不会调用模型或保存聊天原文。');
+        const controls = el('div','jr-tools');
+        controls.append(launch,dismiss);
+        let choice = entries.find(x=>x.id === selected);
+        function choose(person) {
+            choice = person;
+            target.textContent = '范围 · '+(person ? person.name : '全部 '+entries.length+' 个角色与群聊');
+            all.setAttribute('aria-pressed',String(!person));
+            for (const b of list.children) b.setAttribute('aria-pressed',String(b.dataset.owner === person?.id));
+        }
+        function results() {
+            list.replaceChildren();
+            const filter = search.value.trim().toLowerCase();
+            const matches = entries.filter(item=>item.name.toLowerCase().includes(filter));
+            for (const item of matches) {
+                const b = button('',()=>choose(item));
+                b.dataset.owner = item.id;
+                b.append(portrait(item,ctx),el('span','',(item.group?'群聊 · ':'')+item.name));
+                list.append(b);
+            }
+            if (!matches.length) list.append(el('small','','没有匹配的角色或群聊。'));
+            choose(choice);
+        }
+        search.oninput = results;
+        results();
+        launch.disabled = !entries.length;
+        box.append(el('h4','','导入历史聊天统计'),subtitle,all,search,list,target,rule,progress,controls);
+        content.append(box);
+        async function run() {
+            const turn = seq;
+            const job = scan = new AbortController();
+            const chosen = choice ? [choice] : entries;
+            for (const n of [search,list,all,rule,launch]) n.hidden = true;
+            progress.hidden = false;
+            dismiss.textContent = '取消扫描';
+            dismiss.onclick = () => job.abort();
+            try {
+                const {rows,info} = await scanHistory(ctx,chosen,job.signal,text=>progress.textContent=text);
+                job.signal.throwIfAborted();
+                dismiss.disabled = true;
+                progress.textContent = '正在保存统计…';
+                const saved = rows.length ? await activity.backfill(rows,job.signal) : [];
+                if (seq !== turn) return;
+                const latest = saved.reduce((key,r)=>r.day>key ? r.day : key,'');
+                const people = new Set(saved.map(r=>r.id)).size;
+                const days = new Set(saved.map(r=>r.day)).size;
+                const messages = saved.reduce((n,r)=>n+r.sent+r.replies,0);
+                const lines = [saved.length ? '已更新 '+people+' 个角色或群聊 · '+days+' 天 · '+num(messages)+' 条消息' : '没有可补入的历史记录。'];
+                if (latest) lines.push(saved.reduce((key,r)=>r.day<key ? r.day : key,latest)+' 至 '+latest);
+                if (rows.length > saved.length) lines.push('跳过 '+(rows.length-saved.length)+' 条已实时统计的日记录');
+                if (info.duplicates) lines.push('已去重 '+num(info.duplicates)+' 条消息');
+                if (info.invalid) lines.push('日期不明 '+info.invalid+' 条');
+                if (info.empty) lines.push('未找到档案 '+info.empty+' 个');
+                if (info.failed) lines.push('读取失败 '+info.failed+' 个角色或群聊，原统计已保留');
+                progress.textContent = lines.join('\n');
+                if (latest) {
+                    launch.hidden = false;
+                    launch.textContent = '查看月报';
+                    launch.onclick = ()=>{
+                        selected = choice?.id || null;
+                        date = new Date(latest+'T12:00:00');
+                        mode = 'month';
+                        scanning = manage = false;
+                        render();
+                    };
+                }
+            } catch {
+                progress.textContent = job.signal.aborted ? '已取消，没有写入统计。' : '导入失败，原有统计已保留。';
+            } finally {
+                if (scan === job) scan = null;
+                dismiss.disabled = false;
+                dismiss.textContent = '返回设置';
+                dismiss.onclick = leave;
+            }
+        }
+    }
+
     function showOptions(lookup) {
         const box = el('div','jr-options');
         const label = el('label','switch','记录聊天统计');
@@ -106,6 +207,7 @@ export function mountJournal(root,activity,context) {
         label.append(toggle);
         box.append(label,el('small','','按本机日期统计所有模型。仅在聊天页处于前台时计时，无操作 5 分钟后暂停，生成期间继续计时。'));
         box.append(el('small','','统计独立保存在本机，只存角色标识和数字。备份不含正文、头像和角色名，导入后按本地角色卡关联。'));
+        box.append(button('导入历史聊天统计  ›',()=>{ scanning=true;render(); },'jr-import'));
         const note = el('small');
         note.setAttribute('role','status');
         const ask = (question,change) => {
@@ -154,10 +256,12 @@ export function mountJournal(root,activity,context) {
     async function render() {
         const turn = ++seq;
         card.scrollTop = 0;
+        gear.hidden = scanning;
         gear.textContent = manage ? '完成' : '设置';
         back.textContent = selected && !manage ? '‹ 排行' : '‹ 返回';
         const ctx = context(), lookup = directory(ctx);
         content.replaceChildren();
+        if (scanning) return showScan(ctx);
         if (manage) return showOptions(lookup);
         const tabs = el('div','nums archive-tabs');
         for (const [value,text] of Object.entries(modes)) {
@@ -186,7 +290,7 @@ export function mountJournal(root,activity,context) {
         content.append(tabs,nav);
         if (!activity.enabled) content.append(el('small','jr-notice','统计已暂停，可在右上角设置中开启。'));
         let rows;
-        try { rows = await activity.read(prior.days[0],range.days.at(-1)); }
+        try { rows = selected ? await activity.read() : await activity.read(prior.days[0],range.days.at(-1)); }
         catch { if (turn === seq) content.append(el('small','','本地数据库不可用，请检查浏览器存储权限。')); return; }
         if (turn !== seq) return;
         if (activity.failed) content.append(el('small','jr-notice','部分统计未能保存，请检查本地空间。'));
@@ -201,6 +305,7 @@ export function mountJournal(root,activity,context) {
         const compare = !before.ms ? '上期暂无时长' : !delta ? '与上期相同' : '比上期'+(delta>0?'多':'少')+duration(Math.abs(delta));
         hero.append(el('small','',(mode === 'day' ? '' : '活跃 '+t.byDay.size+' 天 · ')+compare));
         content.append(hero);
+        if (t.historical) hero.append(el('small','jr-history','含历史估算 · 间隔超过 15 分钟不计'));
         const grid = el('div','daily-grid');
         const metrics = [['发送消息',num(t.sent)+' 条'],['收到回复',num(t.replies)+' 次'],['收到文字',num(t.chars)+' 字'],
             ['输出 tokens',t.measured ? num(t.tokens) : '—'],['累计等首字',t.samples ? (t.wait<60000 ? (t.wait/1000).toFixed(1)+' 秒' : duration(t.wait)) : '—'],
@@ -211,7 +316,11 @@ export function mountJournal(root,activity,context) {
             grid.append(item);
         }
         content.append(grid);
-        if (!t.ranking.length) content.append(el('small','jr-notice','这段时间还没有记录。统计从开启后开始。'));
+        if (t.historical) {
+            const gen = t.genCount ? (t.genMs < 60000 ? (t.genMs/1000).toFixed(1)+' 秒' : duration(t.genMs)) : '—';
+            content.append(el('small','jr-past','历史生成耗时 '+gen+' · 思考 tokens '+(t.thoughtSamples ? num(t.thoughtTokens) : '—')));
+        }
+        if (!t.ranking.length) content.append(el('small','jr-notice','这段时间还没有记录，可在设置里导入历史聊天。'));
         const peak = t.hours.indexOf(Math.max(...t.hours));
         const figure = el('div','jr-figure');
         figure.append(el('h4','',mode === 'month' ? '陪伴日历' : '活跃分布'));
@@ -223,6 +332,16 @@ export function mountJournal(root,activity,context) {
         } else figure.append(el('small','','点日期看当天 · '+(mode==='month'?'颜色越鲜明':'柱子越高')+'，陪伴越久'));
         content.append(figure);
         if (selected) {
+            const lifetime = milestones(rows,selected);
+            if (lifetime) {
+                const record = el('div','jr-note jr-milestone');
+                const first = button('最早记录 · '+lifetime.first+'  ›',()=>{
+                    date = new Date(lifetime.first+'T12:00:00'); mode='day'; render();
+                });
+                record.append(first,el('small','','共 '+num(lifetime.days)+' 天有消息 · 最长连续 '+num(lifetime.streak)+' 天'),
+                    el('small','','累计 '+num(lifetime.messages)+' 条消息 · 收到 '+num(lifetime.chars)+' 字'));
+                content.append(record);
+            }
             content.append(el('small','jr-note','单日最长连续陪伴 '+duration(t.longest)+(t.ms ? ' · 最活跃 '+peak+' 时' : '')));
         } else if (t.ranking.length) {
             content.append(el('h4','','陪伴排行'));
@@ -249,14 +368,19 @@ export function mountJournal(root,activity,context) {
                 : t.byDay.size>=3 ? '这段时间，你和「'+name+'」有 '+t.byDay.size+' 天见了面。' : '这段陪伴，小狗都替你记好啦。';
             content.append(el('div','jr-note','🐾 '+quote));
         }
-        content.append(el('small','jr-foot','时长为前台活跃估算。回复含重生成和续写。'+(t.requests ? '小狗跟踪 '+t.requests+' 次，完成 '+t.complete+' 次，首字实测 '+t.samples+' 次，输出用量回传 '+t.measured+' 次。' : '首字和用量仅统计小狗跟踪到的请求。')));
+        const note = t.historical ? '历史只计保留的消息，时长按消息间隔和生成时间估算。用量只合计有数据的记录。' : '时长为前台活跃估算。回复含重生成和续写。';
+        const tracked = t.requests ? '实时跟踪 '+t.requests+' 次，完成 '+t.complete+' 次，首字实测 '+t.samples+' 次。' : '';
+        content.append(el('small','jr-foot',note+tracked+'有输出用量的记录共 '+t.measured+' 条。'));
     }
     function leave() {
+        if (scanning) { stopScan(); scanning=false; render(); return; }
         if (manage) { manage=false; render(); return; }
         if (selected) { selected=null; render(); return; }
         close();
     }
     function close() {
+        stopScan();
+        scanning = false;
         seq++;
         page.hidden = true;
         activity.browsing(false);

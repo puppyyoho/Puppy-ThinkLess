@@ -1,5 +1,5 @@
-import { blank, dayKey, identity, intervals, openJournal, owner } from './journal.js?v=2.5.0-beta.1';
-import { countOutput } from './core.js?v=2.5.0-beta.1';
+import { blank, dayKey, identity, intervals, openJournal, owner } from './journal.js?v=2.5.0-beta.2';
+import { countOutput } from './core.js?v=2.5.0-beta.2';
 
 const idle = 5*60*1000;
 const heartbeat = 15000;
@@ -154,6 +154,7 @@ export function trackActivity(context, settings, host, open = openJournal) {
             write(row);
         },
         read(from,to) { tick(); return store.read(from,to); },
+        backfill(rows,signal) { return store.backfill(rows,signal); },
         async manage(change) {
             pause();
             epoch++;

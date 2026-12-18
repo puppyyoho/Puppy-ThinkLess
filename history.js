@@ -1,7 +1,7 @@
-import { phase, fragmentEstimate } from './core.js?v=2.5.0-beta.1';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.5.0-beta.1';
+import { phase, fragmentEstimate } from './core.js?v=2.5.0-beta.2';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.5.0-beta.2';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.5.0-beta.1';
+import { copyDiagnosis, summarize } from './reports.js?v=2.5.0-beta.2';
 
 const key = 'puppyThinkLess.beta.stats.v24';
 const limit = 50;

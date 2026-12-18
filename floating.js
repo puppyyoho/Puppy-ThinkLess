@@ -1,4 +1,4 @@
-import { mountSayings } from './sayings.js?v=2.5.0-beta.1';
+import { mountSayings } from './sayings.js?v=2.5.0-beta.2';
 
 export const displayName = 'Puppy ThinkLess · 嘎嘎烧烤';
 

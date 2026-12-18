@@ -448,3 +448,20 @@
 :host .jr-options small, :host .jr-foot { margin:10px 0 4px; overflow-wrap:anywhere; }
 :host .jr-tools { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0; }
 :host .jr-options small button { margin:6px 7px 0 0; }
+
+:host .jr-options .jr-import, :host .jr-options .jr-primary { background:var(--main); color:var(--on-main); }
+:host .jr-options .jr-import { width:100%; min-height:38px; margin-top:10px; }
+:host .jr-scan .jr-notice { white-space:pre-line; }
+:host .jr-scan > button, :host .jr-scan input { width:100%; margin:8px 0 0; }
+:host .jr-scan input { padding:9px 10px; background:var(--field); color:var(--ink); font-size:13px; border-radius:10px; }
+:host .jr-sources { max-height:175px; overflow:auto; margin-block:8px; }
+:host .jr-sources button { display:flex; gap:10px; background:none; color:var(--ink); width:100%; align-items:center; text-align:left; }
+:host .jr-sources .jr-avatar { flex:none; width:30px; }
+:host .jr-sources button span:last-child { overflow-wrap:anywhere; }
+:host .jr-scan button[aria-pressed=false] { background:var(--paper); }
+:host .jr-scan button[aria-pressed=true] { background:var(--button); color:var(--main); }
+:host .jr-scan button[aria-pressed=true]::after { content:'✓'; margin-left:auto; padding-left:5px; }
+:host .jr-target { font-size:12px; font-weight:650; color:var(--main); overflow-wrap:anywhere; }
+:host .jr-history { margin-top:4px; color:var(--main); }
+:host .jr-past { margin:8px 0 12px; }
+:host .jr-milestone button { font-weight:650; padding:4px 0; }
