@@ -1,8 +1,54 @@
-import { mountSayings } from './sayings.js?v=2.2.1';
+import { mountSayings } from './sayings.js?v=2.3.0';
 
 export const displayName = 'Puppy ThinkLess · 嘎嘎烧烤';
 
-// Position and size are local to this browser.
+const palettes = [
+    ['berry', '莓果粉', 'M0 32Q20 15 44 30T100 23', 'M0 36Q14 26 40 37T100 32'],
+    ['apricot', '杏子橙', 'M0 31L18 20L38 33L58 17L76 29L88 21L100 27', 'M0 41L27 28L48 40L80 27L100 34'],
+    ['matcha', '抹茶绿', 'M0 26Q20 12 43 28T100 20', 'M0 30Q22 44 55 31T100 37'],
+    ['mint', '薄荷青', 'M0 28Q10 23 20 28T40 28T60 28T80 28T100 28', 'M0 36Q10 31 20 36T40 36T60 36T80 36T100 36'],
+    ['sky', '晴空蓝', 'M0 30Q8 16 22 24Q33 10 43 29Q53 21 67 31Q80 15 100 25', 'M0 42Q14 23 33 38Q49 28 57 39Q65 29 77 36Q85 28 100 32'],
+    ['lilac', '香芋紫', 'M0 24L16 31L39 18L62 31L76 24L100 32', 'M0 40Q27 25 52 35T100 26'],
+];
+
+function mountAppearance(host, root, prefs, save) {
+    const grid = root.querySelector('.swatches');
+    const modes = [...root.querySelectorAll('[data-mode]')];
+    const system = window.matchMedia('(prefers-color-scheme: dark)');
+    const swatches = palettes.map(([id, name, far, near]) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.palette = id;
+        button.innerHTML = `<svg aria-hidden="true" viewBox="0 0 100 50">
+            <circle class="sun" cx="68" cy="15" r="8" fill="#fff6ce"/>
+            <path class="moon" d="M70 6a9 9 0 1 0 7 13A10 10 0 0 1 70 6" fill="#fff1bf"/>
+            <path d="m33 7 1.3 3.7L38 12l-3.7 1.3L33 17l-1.3-3.7L28 12l3.7-1.3Z M53 6l1 2 2 1-2 1-1 2-1-2-2-1 2-1Z" fill="#fff"/>
+            <path d="${far} V50H0Z" class="far"/>
+            <path d="${near} V50H0Z" class="near"/>
+        </svg><span>${name}</span><i aria-hidden="true"></i>`;
+        grid.append(button);
+        return button;
+    });
+    function apply() {
+        const selected = swatches.find(btn => btn.dataset.palette === prefs.palette) || swatches[0];
+        const mode = modes.find(btn => btn.dataset.mode === prefs.scheme) || modes[0];
+        host.dataset.palette = selected.dataset.palette;
+        host.toggleAttribute('data-night', mode.dataset.mode === 'dark' || (mode.dataset.mode === 'auto' && system.matches));
+        for (const btn of modes) btn.setAttribute('aria-pressed', String(btn === mode));
+        for (const btn of swatches) btn.setAttribute('aria-pressed', String(btn === selected));
+        root.querySelector('[data-look-label]').textContent = selected.textContent.trim() + ' · ' + mode.textContent.trim();
+    }
+    for (const btn of [...modes, ...swatches]) btn.onclick = () => {
+        if (btn.dataset.mode) prefs.scheme = btn.dataset.mode;
+        else prefs.palette = btn.dataset.palette;
+        apply();
+        save();
+    };
+    system.addEventListener('change', apply);
+    apply();
+}
+
+// Position, size and appearance are local to this browser.
 export function mountFloating(host, root) {
     const find = selector => root.querySelector(selector);
     const ball = find('.ball');
@@ -22,6 +68,7 @@ export function mountFloating(host, root) {
     try { prefs = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem('puppyThinkLess.beta.launcher.v22') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v21') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v2')) || {}; } catch {}
     if (typeof prefs !== 'object' || Array.isArray(prefs)) prefs = {};
     const save = () => { try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {} };
+    mountAppearance(host, root, prefs, save);
     const menu = document.createElement('div');
     menu.className = 'inline-drawer';
     menu.innerHTML = `<div class="inline-drawer-toggle inline-drawer-header">

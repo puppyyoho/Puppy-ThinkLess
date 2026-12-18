@@ -1,10 +1,10 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.2.1';
-import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.2.1';
-import { displayName, mountFloating } from './floating.js?v=2.2.1';
+import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.3.0';
+import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.3.0';
+import { displayName, mountFloating } from './floating.js?v=2.3.0';
 
-import { snapshot, historyPanel } from './history.js?v=2.2.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.2.1';
+import { snapshot, historyPanel } from './history.js?v=2.3.0';
+import { stallGuard, trackOutput } from './resume.js?v=2.3.0';
 
 const ctx = SillyTavern.getContext();
 const key = 'puppyThinkLess';
@@ -40,7 +40,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.2.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.3.0', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -67,7 +67,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.2.1
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.3.0
   </div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
@@ -126,6 +126,10 @@ panel.innerHTML = `
   </section>
   <label class="switch resume">正文停顿 10 秒自动续写<input type="checkbox" role="switch" data-k="resume"></label>
   <small data-resume-note>单聊流式回复最多尝试一次，会额外发起请求。</small>
+  <button type="button" data-page="appearance">
+   ${icon('<path d="M12 3a9 9 0 1 0 0 18c2 0 2.5-1.7 1.5-3-1.4-2 0-4 2-4H18c2 0 3-1.6 3-3.5C21 6.5 17 3 12 3Z"/><path d="M7 13h.1M9 8.5h.1M14 7h.1M17.5 10h.1" stroke-width="2.8"/>',16)}
+   外观<span data-look-label></span>${chevron}
+  </button>
   <details>
    <summary>${icon('<path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="18" r="2.2"/>',16)}更多设置${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
    <div class="size-control">
@@ -160,12 +164,21 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.2.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.3.0</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
   <div class="picker-head"><button type="button" data-return>‹ 返回</button><h3 id="pt-page-name"></h3></div>
   <div data-choices></div>
+  <div data-appearance hidden>
+   <div role="group" aria-label="显示模式" class="scheme">
+    <button type="button" data-mode="light">${icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',16)}日间</button>
+    <button type="button" data-mode="dark">${icon('<path d="M20.5 14A9 9 0 0 1 10 3.5 9 9 0 1 0 20.5 14Z"/><path d="M17 3v5m-2.5-2.5h5"/>',16)}夜间</button>
+    <button type="button" data-mode="auto">${icon('<rect x="2" y="4" width="20" height="14" rx="3"/><path d="M8 21h8m-4-3v3"/>',16)}跟随系统</button>
+   </div>
+   <h3>主题配色</h3>
+   <div role="group" aria-label="主题配色" class="swatches"></div>
+  </div>
   <div data-tag-settings hidden>
    <div class="manual-tag">
     <label for="pt-tag">手动指定</label>
@@ -340,9 +353,11 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
     previousScroll = card.scrollTop;
     const field = row.dataset.page;
     const tags = field === 'tagMode';
-    const entries = tags ? [['auto','自动识别','跟随当前预设，用回复中的可见标签核对。']]
+    const appearance = field === 'appearance';
+    $p('[data-appearance]').hidden = !appearance;
+    const entries = appearance ? [] : tags ? [['auto','自动识别','跟随当前预设，用回复中的可见标签核对。']]
         : {mode:modes,transport:transports,protection:protections}[field];
-    $p('#pt-page-name').textContent = {tagMode:'标签识别',mode:'思考控制',transport:'参数注入方式',protection:'保护强度'}[field];
+    $p('#pt-page-name').textContent = {appearance:'外观',tagMode:'标签识别',mode:'思考控制',transport:'参数注入方式',protection:'保护强度'}[field];
     $p('[data-tag-settings]').hidden = !tags;
     if (tags) {
         tagInput.value = s.tagMode === 'manual' ? s.tagName : recognized || (options.length === 1 ? options[0] : '');
