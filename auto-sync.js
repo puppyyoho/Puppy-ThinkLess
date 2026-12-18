@@ -1,5 +1,5 @@
-import { collector, fileFacts, readArchive, sources } from './backfill.js?v=2.5.0-beta.4';
-import { identity, owner, dayKey } from './journal.js?v=2.5.0-beta.4';
+import { collector, fileFacts, readArchive, sources } from './backfill.js?v=2.6.0-beta.1';
+import { identity, owner, dayKey } from './journal.js?v=2.6.0-beta.1';
 
 // This separate index is local to one browser. It never enters backups or ST settings.
 function openIndex(name) {
@@ -56,14 +56,14 @@ async function manifest(ctx,person,signal) {
 
 // Checkpoint individual files. Rebuild a changed character with all sibling files
 // so that shared branch messages and overlapping time ranges are counted once.
-export async function syncPerson(ctx,person,signal,index,save,progress,now = new Date()) {
+export async function syncPerson(ctx,person,signal,index,save,progress,now = new Date(),clock = {}) {
     const files = await manifest(ctx,person,signal);
     signal.throwIfAborted();
     if (!files.length) return 0;
     const marker = person.id+':complete';
     const prev = await index.get(marker);
     signal.throwIfAborted();
-    const digest = identity(false,JSON.stringify(files.map(f=>[f.key,f.stamp])));
+    const digest = identity(false,JSON.stringify([clock.gap,clock.reading,files.map(f=>[f.key,f.stamp])]));
     const cutoff = +now+1;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     // Rebuild beta.3's midnight-only summaries from existing checkpoints once.
@@ -71,7 +71,7 @@ export async function syncPerson(ctx,person,signal,index,save,progress,now = new
         prev.zone === zone && prev.cutoff <= cutoff && (!prev.next || prev.next >= cutoff)) return 0;
     // Invalidate before updating checkpoints. An interrupted edit might later be reverted.
     await index.remove(marker);
-    const gather = collector(person.id,cutoff);
+    const gather = collector(person.id,cutoff,clock);
     let next = Infinity;
     for (const [i,{file,key,stamp}] of files.entries()) {
         signal.throwIfAborted();
@@ -96,6 +96,7 @@ export async function syncPerson(ctx,person,signal,index,save,progress,now = new
         for (const p of record.points) {
             if (!p) continue;
             if (p[0] >= cutoff) next = Math.min(next,p[0]);
+            if (clock.reading && p[3]>=500 && Math.max(p[0],p[5])+600000>cutoff) next=Math.min(next,cutoff);
             if (p[5] >= cutoff) next = Math.min(next,p[5]);
         }
         gather.addFacts(record);
@@ -190,7 +191,7 @@ export function mountSync(context,activity,namespace,notify) {
         progress();
         try {
             index ??= openIndex(key);
-            updated += await lock(()=>syncPerson(context(),person,job.signal,index,activity.backfill,progress),job.signal);
+            updated += await lock(()=>syncPerson(context(),person,job.signal,index,activity.backfill,progress,new Date(),{...activity.clock?.value}),job.signal);
         } catch {
             if (!job.signal.aborted || expired) failed++;
         } finally {

@@ -1,7 +1,6 @@
-import { blank, dayKey, identity, intervals, openJournal, owner } from './journal.js?v=2.5.0-beta.4';
-import { countOutput } from './core.js?v=2.5.0-beta.4';
+import { blank, dayKey, identity, timingPrefs, intervals, openJournal, owner } from './journal.js?v=2.6.0-beta.1';
+import { countOutput } from './core.js?v=2.6.0-beta.1';
 
-const idle = 5*60*1000;
 const heartbeat = 15000;
 
 export function trackActivity(context, settings, host, open = openJournal) {
@@ -11,6 +10,7 @@ export function trackActivity(context, settings, host, open = openJournal) {
         settings.reportOn = settings.monitor !== false && settings.mode !== 'off';
         ctx.saveSettingsDebounced();
     }
+    const clock = timingPrefs(settings.reportId);
     const store = open(settings.reportId);
     let enabled = !!settings.reportOn, failed = false, browsing = false;
     let waitForChat = false;
@@ -46,7 +46,7 @@ export function trackActivity(context, settings, host, open = openJournal) {
             id = next;
             last = since = now;
         }
-        activeUntil = now+idle;
+        activeUntil = now+clock.value.idle*60000;
     }
     function switchChat() {
         pause();
@@ -60,7 +60,7 @@ export function trackActivity(context, settings, host, open = openJournal) {
     for (const event of ['pointerdown','wheel','touchmove','keydown','input']) {
         document.addEventListener(event,e=>{
             if (!e.isTrusted || !enabled || e.composedPath().includes(host)) return;
-            if (id && Date.now() < activeUntil) activeUntil = Date.now()+idle;
+            if (id && Date.now() < activeUntil) activeUntil = Date.now()+clock.value.idle*60000;
             else engage();
         },{capture:true,passive:true});
     }
@@ -90,7 +90,7 @@ export function trackActivity(context, settings, host, open = openJournal) {
         if (!generation) return;
         tick();
         generation = null;
-        if (id) activeUntil = Date.now()+idle;
+        if (id) activeUntil = Date.now()+clock.value.idle*60000;
     }
     on('GENERATION_STOPPED',finish);
     on('GENERATION_ENDED',finish);
@@ -120,6 +120,7 @@ export function trackActivity(context, settings, host, open = openJournal) {
     on('MESSAGE_RECEIVED',(i,type)=>record(i,type,false));
     engage();
     return {
+        clock,
         get enabled() { return enabled; },
         get failed() { return failed; },
         browsing(value) {
@@ -147,6 +148,7 @@ export function trackActivity(context, settings, host, open = openJournal) {
             if (!enabled || !reports.delete(ticket) || ticket.epoch !== epoch) return;
             const row = ticket.row;
             row.requests = 1;
+            row[r.family === 'Neon' ? 'neon' : r.family === 'Carbon' ? 'carbon' : 'other'] = 1;
             row.complete = Number(r.status === '已完成' || !!r.localDone);
             if (Number.isFinite(r.first)) { row.wait = Math.round(r.first*1000); row.samples = 1; }
             const tokens = r.total ?? r.candidates;

@@ -1,11 +1,11 @@
-import { normalize } from './core.js?v=2.5.0-beta.4';
+import { normalize } from './core.js?v=2.6.0-beta.1';
 
 // Auto-continue, monitoring and custom model matching are always global.
 const fields = ['mode','transport','budget','preserve','words','protection','tagMode','tagName','usage'];
 const pick = settings => Object.fromEntries(fields.map(k => [k, settings[k]]));
 
 // Stable local lookup key. Never use the raw URL, query, credentials or preset as a storage key.
-function fingerprint(text) {
+export function fingerprint(text) {
     let a = 0x811c9dc5, b = 0x9e3779b9;
     for (const c of text) {
         a = Math.imul(a ^ c.codePointAt(0), 16777619);
@@ -14,11 +14,16 @@ function fingerprint(text) {
     return 'p' + (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36);
 }
 
-export function profileFor(ctx, request) {
+export function profileFor(ctx,request) {
+    const p = connectionFor(ctx,request);
+    return p?.id ? p : undefined;
+}
+
+export function connectionFor(ctx, request) {
     const cfg = ctx.chatCompletionSettings ?? {};
     const source = request?.chat_completion_source ?? cfg.chat_completion_source;
     const preset = cfg.preset_settings_openai;
-    if (!preset || !['custom','vertexai'].includes(source)) return;
+    if (!['custom','vertexai'].includes(source)) return;
     const vertex = source === 'vertexai';
     const model = (request?.model ?? (vertex ? cfg.vertexai_model : cfg.custom_model) ?? ctx.getChatCompletionModel?.() ?? '').trim();
     if (!model) return;
@@ -33,7 +38,9 @@ export function profileFor(ctx, request) {
             } catch { return; }
         }
     }
-    return { id:fingerprint(JSON.stringify([preset,source,model,channel])), preset, model, vertex };
+    const channelId = fingerprint(JSON.stringify([source,channel]));
+    if (!preset) return {channelId,vertex};
+    return {channelId,id:fingerprint(JSON.stringify([preset,source,model,channel])),preset,model,vertex};
 }
 
 export function createMemory(base) {

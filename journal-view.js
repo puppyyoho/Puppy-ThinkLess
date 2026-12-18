@@ -1,11 +1,13 @@
-import { identity, period, stats, dayKey, validateBackup } from './journal.js?v=2.5.0-beta.4';
+import { album, collection, commemorations } from './album.js?v=2.6.0-beta.1';
+import { keepsake } from './keepsake.js?v=2.6.0-beta.1';
+import { identity, breakdown, period, stats, dayKey, validateBackup } from './journal.js?v=2.6.0-beta.1';
 
-import { mountSync } from './auto-sync.js?v=2.5.0-beta.4';
-import { sources, scanHistory, milestones } from './backfill.js?v=2.5.0-beta.4';
+import { mountSync } from './auto-sync.js?v=2.6.0-beta.1';
+import { sources, scanHistory, milestones } from './backfill.js?v=2.6.0-beta.1';
 
 const num = n => n.toLocaleString('zh-CN');
 const mmdd = day => Number(day.slice(5,7))+'月'+Number(day.slice(8))+'日';
-const modes = {day:'日报',week:'周报',month:'月报'};
+const modes = {day:'日报',week:'周报',month:'月报',year:'年报'};
 const weekdays = [...'一二三四五六日'];
 function duration(ms) {
     const minutes = Math.floor(ms/60000);
@@ -99,12 +101,79 @@ export function mountJournal(root,activity,context,namespace) {
     const back = find('[data-journal-back]');
     const gear = find('[data-journal-gear]');
     let mode = 'day', date = new Date(), selected, manage = false, source, scroll, seq = 0;
+    const ui = {el,button,duration};
+    const clock = activity.clock;
+    let view = '', role, prefs = {};
+    const key = 'puppy.album.'+namespace;
+    try { prefs = JSON.parse(localStorage.getItem(key)) || {}; } catch {}
+    const save = ()=>{ try {localStorage.setItem(key,JSON.stringify(prefs));} catch { content.append(el('small','','本机存储空间不足，偏好未保存。')); } };
+    const open = (page,id)=>{ view=page; role=id; render(); };
+    function extras(rows,lookup,ctx) {
+        const data = collection(rows);
+        if (view==='album') album(content,data,prefs,save,ui);
+        else if (view==='card' && data.people.some(p=>p.id===role)) {
+            keepsake(content,lookup(role),data.people.find(p=>p.id===role),rows,ctx,prefs,save,ui);
+        } else if (view) {
+            content.append(el('h4','','陪伴纪念册'));
+            if (!data.people.length) content.append(el('small','','收到或发送第一条消息后，就能制作纪念卡。'));
+            for (const p of data.people.sort((a,b)=>b.days-a.days)) {
+                const who = lookup(p.id);
+                const row = button('',()=>open('card',p.id),'jr-role');
+                const detail=el('div','jr-name',who.name);
+                detail.append(el('small','',p.days+' 天有消息 · '+num(p.chars)+' 字'));
+                row.append(portrait(who,ctx),detail,el('span','','›'));
+                content.append(row);
+            }
+        } else {
+            const tools = el('div','jr-tools jr-links');
+            const earned = data.badges.filter(b=>b.earned);
+            const pin = earned.find(b=>b.id===prefs.pin);
+            const award = button('成就馆 · '+earned.length,()=>open('album'));
+            if (pin) award.append(el('small','',pin.icon+' '+pin.name));
+            const direct = selected && data.people.some(p=>p.id===selected);
+            tools.append(award,button(direct?'制作纪念卡':'陪伴纪念册',()=>direct?open('card',selected):open('people')));
+            content.append(tools);
+            if (prefs.remind!==false) {
+                for (const [id,text] of commemorations(selected ? data.people.filter(p=>p.id===selected) : data.people,prefs)) {
+                    const note=button('♡ '+lookup(id).name+' · '+text+' ›',()=>{
+                        if (text==='累计收到百万字') { (prefs.million ??= {})[id]=true; save(); }
+                        open('card',id);
+                    },'jr-note');
+                    content.append(note);
+                }
+            }
+        }
+    }
+    function timingSettings(box) {
+        const options = el('details','jr-clock');
+        options.append(el('summary','','陪伴计时设置'));
+        const temp = {...clock.value};
+        for (const [k,name,lower,upper] of [['idle','前台闲置上限 · 分钟',1,60],['gap','历史消息间隔 · 分钟',1,60],['reading','历史阅读估算 · 字/分钟',0,3000]]) {
+            const input = el('input'), label = el('label','line',name);
+            input.type='number'; input.min=lower; input.max=upper; input.value=temp[k];
+            input.onchange=()=>{
+                temp[k]=Math.max(lower,Math.min(upper,Math.round(input.valueAsNumber)||0));
+                input.value=temp[k];
+            };
+            label.append(input); options.append(label);
+        }
+        const note = el('small','','阅读速度填 0 关闭。≥500 字的回复最多估算 10 分钟，重叠时间只计一次。修改历史选项后需重新同步或导入。');
+        options.append(note,button('保存计时设置',()=>{
+            Object.assign(clock.value,temp);
+            try {clock.save(); sync.changed(); note.textContent='已保存，下次计时和同步时生效。';}
+            catch {note.textContent='本机偏好保存失败。';}
+        }));
+        const reminder = el('label','switch','报告内纪念日提醒'), check = el('input');
+        check.type='checkbox'; check.checked=prefs.remind!==false;
+        check.onchange=()=>{prefs.remind=check.checked;save();};
+        reminder.append(check); box.append(reminder,options);
+    }
     let scanning = false;
     let scan, invite = false;
     const sync = mountSync(context,activity,namespace,(message,refresh)=>{
         const status = find('[data-sync-status]');
         if (status) status.textContent = message;
-        if (refresh && !page.hidden && !manage && !scanning) render();
+        if (refresh && !page.hidden && !manage && !view && !scanning) render();
     });
     function syncInfo() {
         const status = el('small','jr-sync-status',sync.status);
@@ -132,7 +201,7 @@ export function mountJournal(root,activity,context,namespace) {
         sync.hold(true);
         const entries = sources(ctx);
         const box = el('div','jr-options jr-scan');
-        const subtitle = el('small','','补录到当前时间。已有实时记录时，每小时取较长的时长，消息数和字数取较大值。');
+        const subtitle = el('small','','补录到当前时间。新记录按时段去重，旧记录按小时取较长时长，消息数和字数取较大值。');
         const target = el('div','jr-target');
         const search = el('input');
         search.type = 'search';
@@ -145,7 +214,7 @@ export function mountJournal(root,activity,context,namespace) {
         const progress = el('div','jr-notice');
         progress.hidden = true;
         progress.setAttribute('role','status');
-        const rule = el('small','','只统计当前保留的消息，跳过开场白和其他候选。相邻消息间隔超过 15 分钟不计陪伴时长。不会调用模型或保存聊天原文。');
+        const rule = el('small','','只统计当前保留的消息，跳过开场白和其他候选。相邻消息间隔超过 '+clock.value.gap+' 分钟不计陪伴时长。不会调用模型或保存聊天原文。');
         const controls = el('div','jr-tools');
         controls.append(launch,dismiss);
         let choice = entries.find(x=>x.id === selected);
@@ -183,7 +252,7 @@ export function mountJournal(root,activity,context,namespace) {
             dismiss.onclick = () => job.abort();
             try {
                 const {rows,info,saved} = await sync.exclusive(job.signal,async()=>{
-                    const result = await scanHistory(ctx,chosen,job.signal,text=>progress.textContent=text);
+                    const result = await scanHistory(ctx,chosen,job.signal,text=>progress.textContent=text,{...clock.value});
                     job.signal.throwIfAborted();
                     dismiss.disabled = true;
                     progress.textContent = '正在保存统计…';
@@ -236,8 +305,8 @@ export function mountJournal(root,activity,context,namespace) {
         toggle.checked = activity.enabled;
         toggle.onchange = () => { activity.enable(toggle.checked); sync.changed(); render(); };
         label.append(toggle);
-        box.append(label,el('small','','按本机日期统计所有模型。仅在聊天页处于前台时计时，无操作 5 分钟后暂停，生成期间继续计时。'));
-        box.append(el('small','','统计独立保存在本机，只存角色标识和数字。备份不含正文、头像和角色名，导入后按本地角色卡关联。'));
+        box.append(label,el('small','','按本机日期统计所有模型。仅在聊天页处于前台时计时，闲置达到上限后暂停，生成期间继续计时。'));
+        box.append(el('small','','统计仅保存在本机。备份含角色标识、活跃时间段和统计数字，不含正文、头像和角色名。'));
         const auto = el('label','switch','自动同步历史统计');
         const autoToggle = el('input');
         autoToggle.type = 'checkbox';
@@ -246,6 +315,7 @@ export function mountJournal(root,activity,context,namespace) {
         autoToggle.onchange = ()=>{ invite=false; sync.set(autoToggle.checked); render(); };
         auto.append(autoToggle);
         box.append(auto,el('small','','启动时检查全部档案，切换聊天时优先同步当前角色。生成时暂停，关闭后清除本机同步索引，保留报告。'),syncInfo());
+        timingSettings(box);
         box.append(button('导入历史聊天统计  ›',()=>{ scanning=true;render(); },'jr-import'));
         const note = el('small');
         note.setAttribute('role','status');
@@ -296,13 +366,20 @@ export function mountJournal(root,activity,context,namespace) {
     async function render() {
         const turn = ++seq;
         card.scrollTop = 0;
-        gear.hidden = scanning;
+        gear.hidden = scanning || !!view;
         gear.textContent = manage ? '完成' : '设置';
-        back.textContent = selected && !manage ? '‹ 排行' : '‹ 返回';
+        back.textContent = selected && !view && !manage ? '‹ 排行' : '‹ 返回';
         const ctx = context(), lookup = directory(ctx);
         content.replaceChildren();
         if (scanning) return showScan(ctx);
         if (manage) return showOptions(lookup);
+        if (view) {
+            try {
+                const rows = await activity.read();
+                if (turn===seq) extras(rows,lookup,ctx);
+            } catch {content.append(el('small','','纪念册暂不可用。'));}
+            return;
+        }
         const tabs = el('div','nums archive-tabs');
         for (const [value,text] of Object.entries(modes)) {
             const btn = button(text,()=>{mode = value; render();});
@@ -322,7 +399,7 @@ export function mountJournal(root,activity,context,namespace) {
         next.setAttribute('aria-label','下一期');
         const prev = button('‹',()=>change(-1));
         prev.setAttribute('aria-label','上一期');
-        const caption = mode === 'week' ? mmdd(range.days[0])+' – '+mmdd(range.days.at(-1))
+        const caption = mode === 'year' ? '' : mode === 'week' ? mmdd(range.days[0])+' – '+mmdd(range.days.at(-1))
             : mode === 'month' ? date.getMonth()+1+'月' : mmdd(range.days[0]);
         const current = button(range.start.getFullYear()+'年 '+caption,()=>{date = new Date();render();});
         current.title = '回到本期';
@@ -332,7 +409,7 @@ export function mountJournal(root,activity,context,namespace) {
         if (sync.enabled) content.append(syncInfo());
         if (!activity.enabled) content.append(el('small','jr-notice','统计已暂停，可在右上角设置中开启。'));
         let rows;
-        try { rows = selected ? await activity.read() : await activity.read(prior.days[0],range.days.at(-1)); }
+        try { rows = await activity.read(); }
         catch { if (turn === seq) content.append(el('small','','本地数据库不可用，请检查浏览器存储权限。')); return; }
         if (turn !== seq) return;
         if (activity.failed) content.append(el('small','jr-notice','部分统计未能保存，请检查本地空间。'));
@@ -347,7 +424,13 @@ export function mountJournal(root,activity,context,namespace) {
         const compare = !before.ms ? '上期暂无时长' : !delta ? '与上期相同' : '比上期'+(delta>0?'多':'少')+duration(Math.abs(delta));
         hero.append(el('small','',(mode === 'day' ? '' : '活跃 '+t.byDay.size+' 天 · ')+compare));
         content.append(hero);
-        if (t.historical) hero.append(el('small','jr-history',t.mixed ? '含历史估算 · 按小时合并' : '含历史估算 · 间隔超过 15 分钟不计'));
+        if (t.historical) {
+            const times = [0,0,0];
+            for (const r of rows) if ((!selected || r.id===selected) && r.day>=range.days[0] && r.day<=range.days.at(-1))
+                breakdown(r).forEach((n,i)=>times[i]+=n);
+            hero.append(el('small','jr-history','实时 '+duration(times[0])+' · 历史补计 '+duration(times[1])+(times[2]?' · 旧版合计 '+duration(times[2]):'')));
+        }
+        extras(rows,lookup,ctx);
         const grid = el('div','daily-grid');
         const metrics = [['发送消息',num(t.sent)+' 条'],['收到回复',num(t.replies)+' 次'],['收到文字',num(t.chars)+' 字'],
             ['输出 tokens',t.measured ? num(t.tokens) : '—'],['累计等首字',t.samples ? (t.wait<60000 ? (t.wait/1000).toFixed(1)+' 秒' : duration(t.wait)) : '—'],
@@ -365,13 +448,34 @@ export function mountJournal(root,activity,context,namespace) {
         if (!t.ranking.length) content.append(el('small','jr-notice','这段时间还没有记录，可在设置里导入历史聊天。'));
         const peak = t.hours.indexOf(Math.max(...t.hours));
         const figure = el('div','jr-figure');
-        figure.append(el('h4','',mode === 'month' ? '陪伴日历' : '活跃分布'));
-        figure.append(chart(mode,range,t,key=>{mode='day';date=new Date(key+'T12:00:00');render();}));
+        figure.append(el('h4','',mode === 'year' ? '年度足迹' : mode === 'month' ? '陪伴日历' : '活跃分布'));
+        if (mode==='year') {
+            const months = Array(12).fill(0);
+            for (const [key,ms] of t.byDay) months[Number(key.slice(5,7))-1]+=ms;
+            const cells=el('div','jr-chart month jr-year');
+            months.forEach((ms,i)=>{
+                const first=new Date(range.start.getFullYear(),i,1);
+                const cell=button((i+1)+' 月',()=>{date=first;mode='month';render();});
+                cell.title=duration(ms); cell.disabled=first>new Date();
+                cell.dataset.intensity=Math.ceil(4*ms/Math.max(1,...months)); cells.append(cell);
+            });
+            figure.append(cells,el('small','','点月份查看月报 · 颜色越深，陪伴越久'));
+            const best=[...t.byDay].sort((a,b)=>b[1]-a[1])[0];
+            const fav=[['Neon',t.neon||0],['Carbon',t.carbon||0],['其他',t.other||0]].sort((a,b)=>b[1]-a[1])[0];
+            const night=t.hours.slice(0,5).findLastIndex(Boolean);
+            const lines=[];
+            if (t.ms) lines.push('陪伴最久 · '+lookup(t.ranking[0].id).name,
+                '最投入的一天 · '+mmdd(best[0])+' · '+duration(best[1]),'单日单角色最长连续 · '+duration(t.longest));
+            if (night>=0) lines.push('凌晨最晚活跃 · '+night+' 点时段');
+            if (t.chars) lines.push('收到约 '+(t.chars/100000).toFixed(2)+' 本小说的文字（每本 10 万字）');
+            if (fav[1]) lines.push('最常用模型系列 · '+fav[0]+' · '+fav[1]+' 次实测');
+            for (const line of lines) figure.append(el('small','jr-name',line));
+        } else figure.append(chart(mode,range,t,key=>{mode='day';date=new Date(key+'T12:00:00');render();}));
         if (mode === 'day') {
             const axis = el('div','line');
             for (const x of ['0时','6时','12时','18时','24时']) axis.append(el('small','',x));
             figure.append(axis);
-        } else figure.append(el('small','','点日期看当天 · '+(mode==='month'?'颜色越鲜明':'柱子越高')+'，陪伴越久'));
+        } else if (mode!=='year') figure.append(el('small','','点日期看当天 · '+(mode==='month'?'颜色越鲜明':'柱子越高')+'，陪伴越久'));
         content.append(figure);
         if (selected) {
             const lifetime = milestones(rows,selected);
@@ -410,11 +514,12 @@ export function mountJournal(root,activity,context,namespace) {
                 : t.byDay.size>=3 ? '这段时间，你和「'+name+'」有 '+t.byDay.size+' 天见了面。' : '这段陪伴，小狗都替你记好啦。';
             content.append(el('div','jr-note','🐾 '+quote));
         }
-        const note = t.historical ? '历史只计保留的消息，时长按消息间隔和生成时间估算。用量只合计有数据的记录。' : '时长为前台活跃估算。回复含重生成和续写。';
+        const note = t.historical ? '历史只计保留的消息，补计时长按消息间隔、生成时间和阅读设置估算。用量只合计有数据的记录。' : '时长为前台活跃估算。回复含重生成和续写。';
         const tracked = t.requests ? '实时跟踪 '+t.requests+' 次，完成 '+t.complete+' 次，首字实测 '+t.samples+' 次。' : '';
         content.append(el('small','jr-foot',note+tracked+'有输出用量的记录共 '+t.measured+' 条。'));
     }
     function leave() {
+        if (view) {open(view==='card' && !selected ? 'people' : '');return;}
         if (scanning) { stopScan(); scanning=false; render(); return; }
         if (manage) { manage=false; render(); return; }
         if (selected) { selected=null; render(); return; }
@@ -433,6 +538,7 @@ export function mountJournal(root,activity,context,namespace) {
     gear.onclick = () => { invite=false; manage = !manage; render(); };
     back.onclick = leave;
     for (const opener of root.querySelectorAll('[data-journal-open]')) opener.onclick = () => {
+        view = '';
         source = opener.closest('main,[data-archive]');
         scroll = card.scrollTop;
         source.hidden = true;

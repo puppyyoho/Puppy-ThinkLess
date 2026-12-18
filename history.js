@@ -1,7 +1,9 @@
-import { phase, fragmentEstimate } from './core.js?v=2.5.0-beta.4';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.5.0-beta.4';
+import { fingerprint } from './profiles.js?v=2.6.0-beta.1';
+import { showAdvice } from './advice.js?v=2.6.0-beta.1';
+import { phase, fragmentEstimate } from './core.js?v=2.6.0-beta.1';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.6.0-beta.1';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.5.0-beta.4';
+import { copyDiagnosis, summarize } from './reports.js?v=2.6.0-beta.1';
 
 const key = 'puppyThinkLess.beta.stats.v24';
 const limit = 50;
@@ -10,6 +12,8 @@ const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 // Never spread a request or response into storage. Save only explicit metrics.
 export function snapshot(r, duration) {
     return {
+        profileId:r.profileId, channelId:r.channelId,
+        tagId:r.protect ? fingerprint(r.tagMode==='manual' ? r.tagName : 'auto:'+JSON.stringify(r.tagOptions || [])) : undefined,
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
@@ -22,7 +26,7 @@ export function snapshot(r, duration) {
     };
 }
 
-export function historyPanel(root, onDelete) {
+export function historyPanel(root, onDelete, profile) {
     const find = s => root.querySelector(s);
     const list = find('[data-list]');
     const opener = find('[data-history]');
@@ -64,6 +68,11 @@ export function historyPanel(root, onDelete) {
             !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
+        find('[data-advice]').setAttribute('aria-pressed',String(tab==='advice'));
+        if (tab==='advice') {
+            note.textContent='基于本机最近 50 条生成记录 · 仅供参考，不自动切换';
+            return showAdvice(list,rows,profile());
+        }
         if (comparing) return renderComparison(list, comparable);
         for (const row of rows) {
             const item = document.createElement('article');
@@ -133,6 +142,7 @@ export function historyPanel(root, onDelete) {
     opener.onclick = () => { tab = 'recent'; show(true); };
     find('[data-recent]').onclick = () => { tab = 'recent'; render(); };
     find('[data-compare]').onclick = () => { tab = 'compare'; render(); };
+    find('[data-advice]').onclick = () => { tab='advice'; render(); };
     find('[data-back]').onclick = () => show(false);
     clear.onclick = () => {
         if (confirmTimer) {

@@ -1,16 +1,16 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset, countOutput } from './core.js?v=2.5.0-beta.4';
-import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.5.0-beta.4';
-import { displayName, mountFloating } from './floating.js?v=2.5.0-beta.4';
+import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset, countOutput } from './core.js?v=2.6.0-beta.1';
+import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.6.0-beta.1';
+import { displayName, mountFloating } from './floating.js?v=2.6.0-beta.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.5.0-beta.4';
-import { stallGuard, trackOutput } from './resume.js?v=2.5.0-beta.4';
+import { snapshot, historyPanel } from './history.js?v=2.6.0-beta.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.6.0-beta.1';
 
-import { createMemory, profileFor } from './profiles.js?v=2.5.0-beta.4';
-import { copyDiagnosis } from './reports.js?v=2.5.0-beta.4';
+import { createMemory, profileFor, connectionFor } from './profiles.js?v=2.6.0-beta.1';
+import { copyDiagnosis } from './reports.js?v=2.6.0-beta.1';
 
-import { trackActivity } from './activity.js?v=2.5.0-beta.4';
-import { mountJournal } from './journal-view.js?v=2.5.0-beta.4';
+import { trackActivity } from './activity.js?v=2.6.0-beta.1';
+import { mountJournal } from './journal-view.js?v=2.6.0-beta.1';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -50,7 +50,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.5.0-beta.4', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.6.0-beta.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -77,9 +77,9 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.5 β4
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.6 β1
   </div>
-  <img class="mascot" alt="" src="${puppy}" draggable="false">
+  <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
    <button class="icon" data-pin aria-label="固定面板" title="固定面板" aria-pressed="false">${icon('<path d="m15 3 6 6-2.5 1.5-4 4-.5 4-8.5-8.5 4-.5 4-4Z M9.5 14.5 3 21"/>',17)}</button>
    <button class="icon" data-close aria-label="关闭面板" title="关闭面板">${icon('<path d="m6 6 12 12M6 18 18 6"/>')}</button>
@@ -139,7 +139,7 @@ panel.innerHTML = `
   </section>
   <label class="switch resume">正文停顿 10 秒自动续写<input type="checkbox" role="switch" data-k="resume"></label>
   <small data-resume-note>单聊流式回复最多尝试一次，会额外发起请求。</small>
-  <button type="button" data-journal-open class="jr-entry">统计报告<span>陪伴时长与角色排行</span>${chevron}</button>
+  <button type="button" data-journal-open class="jr-entry">统计报告<span>陪伴纪念册与成就馆</span>${chevron}</button>
   <label class="switch memory-switch">独立配置记忆<input type="checkbox" role="switch" data-independent></label>
   <div data-profile hidden>
    <b data-profile-name></b>
@@ -184,7 +184,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.5.0-beta.4</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.6.0-beta.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -229,7 +229,7 @@ panel.innerHTML = `
  </section>
  <section data-archive hidden>
   <div class="line"><button data-back>‹ 返回</button><h3>生成记录</h3><button data-clear>清空记录</button></div>
-  <div class="nums archive-tabs"><button data-recent aria-pressed="true">最近记录</button><button data-journal-open aria-pressed="false">统计报告</button><button data-compare aria-pressed="false">方案对比</button></div>
+  <div class="nums archive-tabs"><button data-recent aria-pressed="true">最近记录</button><button data-journal-open aria-pressed="false">统计报告</button><button data-compare aria-pressed="false">方案对比</button><button data-advice aria-pressed="false">小狗建议</button></div>
   <small data-memory></small><div data-list></div>
  </section>
 </section>`;
@@ -259,7 +259,7 @@ copy.onclick = () => {
 };
 const saveRow = historyPanel(panel, deleted => {
     if (displayed && (deleted == null || deleted === displayed)) reset();
-});
+},()=>connectionFor(context()));
 let options = [];
 let recognized = '';
 let tagStatus = '待识别';
@@ -629,13 +629,15 @@ window.fetch = function(input, init) {
             const url = new URL(typeof input === 'string' ? input : input.url, location.href);
             if (url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate') {
                 const d = JSON.parse(init.body);
-                const s = base.independent ? memory.resolve(profileFor(context(),d)) : memory.view;
+                const profile = connectionFor(context(),d);
+                const s = base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view;
                 const background = hasForeground() && (init.signal !== foregroundSignal || d.type === 'quiet');
                 if (s.mode !== 'off' && matches(d, s) && !background) {
                     const effective = withPresetMinimum(s,d.messages);
                     const {hint, sent, controlSent} = inspectHints(d.messages,effective);
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
+                        profileId:profile?.id, channelId:profile?.channelId,
                         mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
                         outputChars: 0, hintSent:!!(hint && sent), outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
                         tagMode:s.tagMode, tagOptions:tagCandidates(d.messages),

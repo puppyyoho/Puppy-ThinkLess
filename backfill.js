@@ -1,7 +1,6 @@
-import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.5.0-beta.4';
-import { countOutput } from './core.js?v=2.5.0-beta.4';
+import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.6.0-beta.1';
+import { countOutput } from './core.js?v=2.6.0-beta.1';
 
-const gap = 15*60000;
 export function timestamp(value) {
     if (typeof value !== 'string' && typeof value !== 'number') return NaN;
     const text = String(value).trim();
@@ -76,7 +75,8 @@ export function fileFacts() {
     return {add, result:()=>({points,invalid})};
 }
 
-export function collector(id, cutoff) {
+export function collector(id, cutoff, {gap:minutes=15,reading=0}={}) {
+    const gap = minutes*60000;
     const days = new Map(), seen = new Set(), spans = [];
     let invalid = 0, duplicates = 0;
     function entry(day) {
@@ -107,6 +107,9 @@ export function collector(id, cutoff) {
             if (user) { day.sent++; continue; }
             day.replies++;
             day.chars += chars;
+            if (reading && chars >= 500 && finish < cutoff) {
+                spans.push([finish,Math.min(cutoff,finish+Math.min(600000,Math.round(chars*60000/reading)))]);
+            }
             if (generated) { day.genMs += end-start; day.genCount++; }
             if (thoughts != null) { day.thoughtTokens += thoughts; day.thoughtSamples++; }
             if (tokens != null) { day.tokens += tokens; day.measured++; }
@@ -120,14 +123,18 @@ export function collector(id, cutoff) {
             else merged.push(pair);
         }
         for (const [from,to] of merged) {
-            for (const row of intervals(id,from,to,from)) combine(entry(row.day),row);
+            for (const row of intervals(id,from,to,from)) {
+                row.past = row.live;
+                delete row.live;
+                combine(entry(row.day),row);
+            }
         }
         return {rows:[...days.values()],invalid,duplicates};
     }
     return {addFile,addFacts,finish};
 }
 
-export async function scanHistory(ctx, list, signal, progress) {
+export async function scanHistory(ctx, list, signal, progress, clock) {
     const cutoff = Date.now()+1;
     const rows = [];
     const info = {files:0,failed:0,invalid:0,duplicates:0,empty:0};
@@ -135,7 +142,7 @@ export async function scanHistory(ctx, list, signal, progress) {
         const label = (i+1)+' / '+list.length+' · '+person.name;
         signal.throwIfAborted();
         progress(label);
-        const gather = collector(person.id,cutoff);
+        const gather = collector(person.id,cutoff,clock);
         try {
             const avatar_url = person.avatar;
             const files = person.group ? person.files : (await readArchive(ctx,signal,'characters/chats',{avatar_url,simple:true}))

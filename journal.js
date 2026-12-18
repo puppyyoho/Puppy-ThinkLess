@@ -18,11 +18,13 @@ const pad = n => String(n).padStart(2,'0');
 export const dayKey = date => date.getFullYear()+'-'+pad(date.getMonth()+1)+'-'+pad(date.getDate());
 export function period(mode, date, shift = 0) {
     const start = new Date(date.getFullYear(),date.getMonth(),date.getDate());
-    if (mode === 'month') start.setMonth(start.getMonth()+shift,1);
+    if (mode === 'year') start.setFullYear(start.getFullYear()+shift,0,1);
+    else if (mode === 'month') start.setMonth(start.getMonth()+shift,1);
     else if (mode === 'week') start.setDate(start.getDate()-(start.getDay()+6)%7 + shift*7);
     else start.setDate(start.getDate()+shift);
     const end = new Date(start);
-    if (mode === 'month') end.setMonth(end.getMonth()+1);
+    if (mode === 'year') end.setFullYear(end.getFullYear()+1);
+    else if (mode === 'month') end.setMonth(end.getMonth()+1);
     else end.setDate(end.getDate()+(mode === 'week' ? 7 : 1));
     const days = [];
     for (const day = new Date(start); day < end; day.setDate(day.getDate()+1)) days.push(dayKey(day));
@@ -34,7 +36,60 @@ export function blank(id, day) {
     return {id,day,hours:Array(24).fill(0),longest:0,...Object.fromEntries(sums.map(k=>[k,0]))};
 }
 
+// Store elapsed intervals only. Each tuple is [local hour, start ms, end ms].
+function union(parts) {
+    const out = [];
+    for (const [hour,a,b] of parts.slice().sort((x,y)=>x[1]-y[1])) {
+        const last = out.at(-1);
+        if (last && hour === last[0] && a <= last[2]) last[2] = Math.max(last[2],b);
+        else out.push([hour,a,b]);
+    }
+    return out;
+}
+export function breakdown(row) {
+    const live = row.live?.reduce((n,[,a,b])=>n+b-a,0) || 0;
+    if (row.mixed && !row.live && !row.past) return [0,0,row.ms];
+    return row.historical ? [live,row.ms-live,0] : [row.ms,0,0];
+}
+function rebuild(row) {
+    row.hours = Array(24).fill(0);
+    row.ms = row.longest = 0;
+    let start, end;
+    for (const [hour,a,b] of union([...(row.live || []),...(row.past || [])])) {
+        if (a !== end) start = a;
+        row.ms += b-a;
+        row.hours[hour] += b-a;
+        row.longest = Math.max(row.longest,b-start);
+        end = b;
+    }
+}
+function mergeTiming(target,row) {
+    const legacy = r => r.ms && !r.live && !r.past;
+    if (legacy(target) || legacy(row)) {
+        delete target.live;
+        delete target.past;
+        return false;
+    }
+    for (const k of ['live','past']) {
+        if (row[k]) target[k] = union([...(target[k] || []),...row[k]]);
+    }
+    return !!(row.live || row.past);
+}
+
+export function timingPrefs(namespace) {
+    const key = 'puppy.clock.'+namespace;
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+    const value = {idle:5,gap:15,reading:0};
+    for (const k of Object.keys(value)) {
+        if (Number.isInteger(saved?.[k]) && saved[k] >= (k==='reading'?0:1) && saved[k] <= (k==='reading'?3000:60)) value[k] = saved[k];
+    }
+    return {value, save(){ localStorage.setItem(key,JSON.stringify(value)); }};
+}
+
 export function combine(target, row) {
+    const precise = target.day && mergeTiming(target,row);
+    for (const key of ['neon','carbon','other']) if (row[key]) target[key] = (target[key] || 0)+row[key];
     if (row.mixed) target.mixed = true;
     for (const k of sums) target[k] += row[k] || 0;
     if (row.historical === true) {
@@ -43,6 +98,7 @@ export function combine(target, row) {
     }
     target.longest = Math.max(target.longest,row.longest || 0);
     row.hours?.forEach((n,i) => target.hours[i] += n);
+    if (precise) rebuild(target);
     return target;
 }
 
@@ -51,14 +107,22 @@ export function combine(target, row) {
 export function reconcile(existing, archive) {
     if (!existing || (existing.historical && !existing.mixed)) return archive;
     const out = {...existing};
-    out.hours = existing.hours.map((n,i)=>Math.max(n,archive.hours[i]));
-    out.ms = out.hours.reduce((a,b)=>a+b,0);
-    for (const k of ['sent','replies','chars','longest','tokens','measured']) {
+    const precise = (!existing.ms || existing.live || existing.past) && (!archive.ms || archive.past);
+    if (precise) {
+        out.past = archive.past || [];
+        rebuild(out);
+    } else {
+        delete out.past;
+        delete out.live;
+        out.hours = existing.hours.map((n,i)=>Math.max(n,archive.hours[i]));
+        out.ms = out.hours.reduce((a,b)=>a+b,0);
+    }
+    for (const k of ['sent','replies','chars','tokens','measured',...(precise ? [] : ['longest'])]) {
         out[k] = Math.max(existing[k],archive[k]);
     }
     const fields = ['genMs','genCount','thoughtTokens','thoughtSamples'];
     for (const k of fields) out[k] = Math.max(existing[k] || 0,archive[k] || 0);
-    if (![...sums,'longest',...fields].some(k=>out[k] > (existing[k] || 0))) return null;
+    if ((!precise || JSON.stringify(out.past) === JSON.stringify(existing.past || [])) && ![...sums,'longest',...fields].some(k=>out[k] > (existing[k] || 0))) return null;
     out.mixed = out.historical = true;
     return out;
 }
@@ -85,6 +149,7 @@ export function intervals(id, from, until, sessionStart) {
         next.setHours(next.getHours()+1,0,0,0);
         const end = Math.min(until,+next);
         const row = blank(id,day);
+        row.live = [[at.getHours(),from,end]];
         row.ms = row.hours[at.getHours()] = end-from;
         row.longest = end-Math.max(sessionStart,at.setHours(0,0,0,0));
         rows.push(row);
@@ -107,6 +172,20 @@ export function validateBackup(input) {
             r.complete > r.requests || r.measured > (r.historical === true ? r.replies+(r.mixed ? r.requests : 0) : r.requests) || r.samples > r.requests ||
             (r.historical === true && (!['genMs','genCount','thoughtTokens','thoughtSamples'].every(k=>valid(r[k])) ||
               r.genCount > r.replies || r.thoughtSamples > r.replies))) throw Error();
+        for (const k of ['neon','carbon','other']) if (r[k] !== undefined && !valid(r[k])) throw Error();
+        if ((r.neon||0)+(r.carbon||0)+(r.other||0)>r.requests) throw Error();
+        if (r.live !== undefined || r.past !== undefined) {
+            const midnight = Date.parse(r.day);
+            for (const k of ['live','past']) {
+                if (r[k] === undefined) continue;
+                if (!Array.isArray(r[k]) || r[k].length > 20000 || !r[k].every(p=>Array.isArray(p) && p.length===3 &&
+                    p.every(Number.isSafeInteger) && p[0]>=0 && p[0]<24 && p[1]>=midnight-15*3600000 &&
+                    p[2]>p[1] && p[2]<=midnight+38*3600000 && p[2]-p[1]<=7200000)) throw Error();
+            }
+            const copy = {...r};
+            rebuild(copy);
+            if (copy.ms !== r.ms || copy.hours.some((n,i)=>n!==r.hours[i])) throw Error();
+        }
         seen.add(r.day+r.id);
         return combine(blank(r.id,r.day),r);
     });

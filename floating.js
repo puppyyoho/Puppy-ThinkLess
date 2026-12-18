@@ -1,4 +1,5 @@
-import { mountSayings } from './sayings.js?v=2.5.0-beta.4';
+import { closet } from './closet.js?v=2.6.0-beta.1';
+import { mountSayings } from './sayings.js?v=2.6.0-beta.1';
 
 export const displayName = 'Puppy ThinkLess · 嘎嘎烧烤';
 
@@ -12,6 +13,7 @@ const palettes = [
 ];
 
 function mountAppearance(host, root, prefs, save) {
+    const extras = closet(host,root,prefs,save);
     const grid = root.querySelector('.swatches');
     const modes = [...root.querySelectorAll('[data-mode]')];
     const system = window.matchMedia('(prefers-color-scheme: dark)');
@@ -34,6 +36,7 @@ function mountAppearance(host, root, prefs, save) {
         const mode = modes.find(btn => btn.dataset.mode === prefs.scheme) || modes[0];
         host.dataset.palette = selected.dataset.palette;
         host.toggleAttribute('data-night', mode.dataset.mode === 'dark' || (mode.dataset.mode === 'auto' && system.matches));
+        extras.apply();
         for (const btn of modes) btn.setAttribute('aria-pressed', String(btn === mode));
         for (const btn of swatches) btn.setAttribute('aria-pressed', String(btn === selected));
         root.querySelector('[data-look-label]').textContent = selected.textContent.trim() + ' · ' + mode.textContent.trim();
@@ -46,6 +49,8 @@ function mountAppearance(host, root, prefs, save) {
     };
     system.addEventListener('change', apply);
     apply();
+    root.querySelector('[data-page=appearance]').addEventListener('click',extras.apply);
+    return extras;
 }
 
 function mountPhoto(root) {
@@ -120,7 +125,7 @@ export function mountFloating(host, root, journal) {
     try { prefs = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem('puppyThinkLess.launcher.v1') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v22') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v21') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v2')) || {}; } catch {}
     if (typeof prefs !== 'object' || Array.isArray(prefs)) prefs = {};
     const save = () => { try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {} };
-    mountAppearance(host, root, prefs, save);
+    const extras = mountAppearance(host, root, prefs, save);
     mountPhoto(root);
     const dock = find('[data-dock]');
     dock.checked = prefs.dock === true;
@@ -356,7 +361,10 @@ export function mountFloating(host, root, journal) {
         live(next, done = false) {
             clearTimeout(hideTimer);
             const previous = stats;
+            next = extras.format(next);
             stats = next;
+            if (next) host.dataset.mood=next.tone;
+            else delete host.dataset.mood;
             if (next) {
                 if (previous?.label !== next.label) liveLabel.textContent = next.label;
                 if (previous?.time !== next.time) liveTime.textContent = next.time;
@@ -367,6 +375,7 @@ export function mountFloating(host, root, journal) {
             sayings.tick(next && !done && !pill.hidden && next.tone !== 'paused' && next.label !== '收尾中');
             if (done) hideTimer = setTimeout(() => {
                 stats = null;
+                delete host.dataset.mood;
                 pill.classList.remove('open');
                 delete host.dataset.live;
             }, 5000);

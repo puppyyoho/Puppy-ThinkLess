@@ -619,6 +619,7 @@ function shortTokens(exact, estimate) {
 }
 
 export function liveStats(r, now, done) {
+    const elapsed = now;
     const local = r.first == null && r.localAt != null;
     const writing = r.first != null || local;
     const thinking = !writing && r.reasoningAt != null;
@@ -652,7 +653,12 @@ export function liveStats(r, now, done) {
         detail = output;
         now = gap;
     }
-    return {label, time: shortTime(now, true), key, detail, tone};
+    const span = elapsed-(r.first ?? r.localAt);
+    const chars = r.outputChars || 0;
+    const metrics = {elapsed:shortTime(elapsed,true),first:'首'+(local?'≈':'')+first,
+        chars:(chars>=10000 ? (chars/10000).toFixed(1)+'万' : chars)+'字',tokens:output.replace(' T','T'),
+        speed:span>=1 && chars && r.stream ? Math.round(chars/span)+'字/s' : '—字/s'};
+    return {label, time: shortTime(now, true), key, detail, tone,metrics};
 }
 
 export function compare(r, done) {

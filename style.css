@@ -144,7 +144,7 @@
 :host .eq i:nth-child(4) { height: 14px; animation-delay: -.65s; }
 :host .mascot {
     position: absolute; width: 92px; max-width: calc(100% - 267px); right: 51px; top: 54%;
-    transform: translateY(-50%); mix-blend-mode: multiply; pointer-events: none;
+    transform: translateY(-50%); mix-blend-mode: multiply; pointer-events: auto;
 }
 :host .actions { position: absolute; right: 11px; top: 10px; display: grid; gap: 3px; }
 :host .icon { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; color: var(--secondary); }
@@ -472,3 +472,60 @@
 :host .jr-offer button { background:var(--button); color:var(--main); border-radius:10px; padding:8px 5px; font-weight:600; }
 :host .jr-offer button:last-child { background:var(--main); color:var(--on-main); }
 :host .jr-sync-status { color:var(--main); font-size:12px; margin:6px 0; text-align:center; }
+
+:host [data-journal] .archive-tabs, :host [data-archive] .archive-tabs { grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; }
+:host [data-archive] .archive-tabs button { font-size:12px; padding:0; }
+:host .jr-chart.jr-year { grid-template-columns:repeat(4,1fr); }
+:host .jr-figure small { margin-top:5px; }
+:host .jr-clock { margin:8px 0; }
+:host .jr-clock label, :host .jr-options label.line { font-size:12px; min-height:40px; }
+:host .jr-clock input, :host .jr-options input[type=date] { min-width:0; background:var(--field); color:var(--main); border-radius:9px; padding:6px; }
+:host .jr-clock input { width:68px; }
+:host .jr-links { margin:9px 0; }
+:host .jr-links button, :host .jr-gallery button, :host .jr-focus button,
+:host .pt-wardrobe button, :host .pt-meters button, :host .pt-colors button {
+    color:var(--main); background:var(--button); font-weight:600; font-size:12px; border-radius:10px; padding:9px 4px;
+}
+:host .jr-gallery, :host .pt-wardrobe, :host .pt-meters, :host .jr-shelf { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; }
+:host .jr-gallery [aria-pressed=true], :host .pt-wardrobe [aria-pressed=true], :host .pt-meters [aria-pressed=true] { color:var(--on-main); background:var(--main); }
+:host .jr-focus { display:flex; align-items:center; gap:13px; background:var(--surface); border-radius:15px; padding:10px; margin:10px 0; }
+:host .jr-focus small { margin:3px 0; }
+:host .jr-focus button { padding:5px 10px; }
+:host .jr-medal { width:72px; flex:none; display:block; }
+:host .jr-medal svg { display:block; width:100%; font-family:system-ui,sans-serif; }
+:host .jr-shelf button { background:var(--surface); border-radius:14px; padding:9px 3px; font-size:12px; }
+:host .jr-shelf button[data-lit=false] .jr-medal { opacity:.52; filter:grayscale(1); }
+:host .jr-shelf .jr-medal { width:62%; margin:0 auto 6px; }
+:host .jr-shelf .track { height:3px; margin:8px 12px 0; }
+:host .jr-shelf .track div { height:100%; background:var(--main); border-radius:4px; }
+:host .jr-keepsake { display:block; width:100%; border-radius:18px; }
+:host .jr-colors, :host .pt-colors { display:flex; align-items:center; justify-content:space-between; gap:4px; margin:12px 0; }
+:host .jr-colors button { width:32px; border-radius:50%; }
+:host .jr-colors button[aria-pressed=true] { outline:2px solid currentColor; outline-offset:2px; }
+:host .jr-options .jr-primary { width:100%; }
+:host .pt-colors label { display:grid; justify-items:center; gap:3px; font-size:11px; color:var(--secondary); }
+:host .pt-colors input { cursor:pointer; width:46px; height:28px; }
+:host .pt-colors button { padding-inline:12px; }
+:host .pt-meters { margin-bottom:9px; }
+:host .photo .puppy-art { position:relative; }
+:host .puppy-art .pt-hat { position:absolute; width:54%; top:-5%; left:12%; pointer-events:none; transform:rotate(-12deg); }
+:host([data-motion]) .ball::after { position:absolute; left:-12%; top:-16%; font: bold calc(var(--puppy-size)*.37)/1 system-ui; color:var(--main); text-shadow:0 1px 2px var(--paper); pointer-events:none; }
+:host([data-motion][data-mood=waiting]) .ball::after { content:'…'; }
+:host([data-motion][data-mood=thinking]) .ball::after { content:'?'; }
+:host([data-motion][data-mood=writing]) .ball::after { content:'♫'; }
+:host([data-motion][data-mood=complete]) .ball::after { content:'♥'; }
+:host([data-motion][data-mood=paused]) .ball::after { content:'!'; }
+@media (prefers-reduced-motion:no-preference) {
+    @keyframes pt-wag { 0%,100% {transform:rotate(-6deg)} 50% {transform:rotate(6deg)} }
+    @keyframes pt-hop { 50% {transform:translateY(-12%) rotate(5deg)} }
+    :host([data-motion][data-mood=writing]) .ball img:not(.custom) { animation:pt-wag .75s ease-in-out infinite; transform-origin:center 80%; }
+    :host([data-motion][data-mood=waiting]) .ball img:not(.custom) { transform:translateY(6%) rotate(-8deg); }
+    :host([data-motion][data-mood=complete]) .ball img:not(.custom) { animation:pt-hop .45s ease-in-out 2; }
+}
+
+:host .jr-gallery { grid-template-columns:repeat(4,minmax(0,1fr)); }
+:host .mascot img { width:100%; display:block; }
+:host .mascot:active img { transform:rotate(-7deg); }
+:host .pt-pat { position:absolute; right:46px; bottom:3px; border:1px solid var(--edge); border-radius:14px; padding:4px 10px; font-size:12px; color:var(--main); background:var(--paper); pointer-events:none; }
+:host .jr-shelf { max-height:min(46vh,450px); overflow:auto; scrollbar-width:thin; align-content:start; padding:2px; }
+:host .jr-shelf button:focus-visible { outline-offset:-2px; }
