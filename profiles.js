@@ -1,4 +1,4 @@
-import { normalize } from './core.js?v=2.4.0-beta.1';
+import { normalize } from './core.js?v=2.5.0-beta.1';
 
 // Auto-continue, monitoring and custom model matching are always global.
 const fields = ['mode','transport','budget','preserve','words','protection','tagMode','tagName','usage'];

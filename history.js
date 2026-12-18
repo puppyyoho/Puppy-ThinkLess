@@ -1,7 +1,7 @@
-import { phase, fragmentEstimate } from './core.js?v=2.4.0-beta.1';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.4.0-beta.1';
+import { phase, fragmentEstimate } from './core.js?v=2.5.0-beta.1';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.5.0-beta.1';
 
-import { copyDiagnosis, renderDaily, summarize } from './reports.js?v=2.4.0-beta.1';
+import { copyDiagnosis, summarize } from './reports.js?v=2.5.0-beta.1';
 
 const key = 'puppyThinkLess.beta.stats.v24';
 const limit = 50;
@@ -33,7 +33,6 @@ export function historyPanel(root, onDelete) {
     let persistent = true;
     let confirmTimer;
     let tab = 'recent';
-    let selectedDay;
     let previous = {};
 
     function read() {
@@ -57,7 +56,6 @@ export function historyPanel(root, onDelete) {
         opener.textContent = '记录 · ' + rows.length;
         clear.disabled = !rows.length && !Object.values(previous).some(day => day.count);
         const comparing = tab === 'compare';
-        find('[data-daily]').setAttribute('aria-pressed', String(tab === 'daily'));
         find('[data-recent]').setAttribute('aria-pressed', String(tab === 'recent'));
         find('[data-compare]').setAttribute('aria-pressed', String(comparing));
         const comparable = comparing ? rows.filter(row => row.route) : [];
@@ -66,10 +64,6 @@ export function historyPanel(root, onDelete) {
             !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
-        if (tab === 'daily') {
-            note.textContent = persistent ? '近 7 天 · 点选日期查看' : '本地存储不可用，仅保留本页记录';
-            return renderDaily(list, rows, previous, selectedDay, date => { selectedDay = date; render(); });
-        }
         if (comparing) return renderComparison(list, comparable);
         for (const row of rows) {
             const item = document.createElement('article');
@@ -139,7 +133,6 @@ export function historyPanel(root, onDelete) {
     opener.onclick = () => { tab = 'recent'; show(true); };
     find('[data-recent]').onclick = () => { tab = 'recent'; render(); };
     find('[data-compare]').onclick = () => { tab = 'compare'; render(); };
-    find('[data-daily]').onclick = () => { tab = 'daily'; selectedDay = null; render(); };
     find('[data-back]').onclick = () => show(false);
     clear.onclick = () => {
         if (confirmTimer) {

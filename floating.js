@@ -1,4 +1,4 @@
-import { mountSayings } from './sayings.js?v=2.4.0-beta.1';
+import { mountSayings } from './sayings.js?v=2.5.0-beta.1';
 
 export const displayName = 'Puppy ThinkLess · 嘎嘎烧烤';
 
@@ -101,7 +101,7 @@ function mountPhoto(root) {
 }
 
 // Position, size and appearance are local to this browser.
-export function mountFloating(host, root) {
+export function mountFloating(host, root, journal) {
     const find = selector => root.querySelector(selector);
     const ball = find('.ball');
     const card = find('#puppy-panel');
@@ -243,6 +243,7 @@ export function mountFloating(host, root) {
         ball.style.visibility = side ? '' : 'hidden';
     }
     const toggle = open => {
+        if (!open && !find('[data-journal]').hidden) journal.close();
         if (!open && !find('[data-picker]').hidden) find('[data-return]').click();
         card.hidden = !open;
         ball.setAttribute('aria-expanded', String(open));
@@ -301,6 +302,7 @@ export function mountFloating(host, root) {
     document.addEventListener('keydown', e => {
         if (e.key === 'Escape' && !card.hidden) {
             e.stopPropagation();
+            if (!find('[data-journal]').hidden) return journal.leave();
             if (!find('[data-picker]').hidden) {
                 find('[data-return]').click();
                 return;

@@ -396,13 +396,55 @@
 :host .photo .puppy-art { --puppy-size:50px; margin-right:3px; }
 :host .puppy-art img.custom { width:94%; height:94%; border-radius:50%; object-fit:cover; mix-blend-mode:normal; }
 :host([data-dock]:not([data-live]):not([data-state=busy])) .ball[aria-expanded=false]:not(:hover,:focus-visible,:active) { opacity:.65; }
-:host .daily { background:var(--surface); padding:14px 12px; margin-top:10px; border:1px solid var(--line); border-radius:16px; }
-:host .daily h3 { color:var(--main); margin:0 0 5px; }
-:host .day-bars { display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:2px; margin:14px 0; }
-:host .day-bars button { display:flex; flex-direction:column; justify-content:end; align-items:center; padding:7px 0; gap:5px; font-size:11px; background:none; color:var(--secondary); }
-:host .day-bars i { width:9px; background:var(--edge); border-radius:5px; }
-:host .day-bars button[aria-pressed=true] { color:var(--main); background:var(--button); }
-:host .day-bars button[aria-pressed=true] i { background:var(--main); }
 :host .daily-grid { display:grid; grid-template-columns:1fr 1fr; gap:7px; margin-bottom:12px; }
 :host .daily-grid div { display:grid; gap:4px; padding:10px; font-size:12px; color:var(--muted); background:var(--paper); border-radius:10px; }
 :host .daily-grid b { font-size:15px; color:var(--ink); overflow-wrap:anywhere; }
+
+:host .jr-entry { display:flex; align-items:center; gap:6px; width:100%; font-size:13px; font-weight:600; padding:12px 0; border-block:1px solid var(--line); }
+:host .jr-entry span { margin-left:auto; color:var(--main); font-size:12px; font-weight:500; }
+:host [data-journal] { padding:12px 16px 18px; min-height:280px; }
+:host [data-journal] h4 { font-size:13px; margin:0 0 10px; }
+:host [data-journal] > .line { display:grid; grid-template-columns:1fr auto 1fr; }
+:host [data-journal-back] { justify-self:start; }
+:host [data-journal-gear] { justify-self:end; }
+:host [data-journal] > .line button, :host .jr-options button { background:var(--button); color:var(--main); font-size:12px; font-weight:600; padding:7px 10px; border-radius:10px; min-height:32px; }
+:host [data-journal] .archive-tabs { border-radius:13px; gap:3px; padding:3px; background:var(--field); }
+:host [data-journal] .archive-tabs button { border:0; min-height:32px; font-size:13px; }
+:host [data-journal] .archive-tabs button[aria-pressed=true] { background:var(--main); color:var(--on-main); }
+:host .jr-nav { display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; }
+:host .jr-nav button { font-size:13px; font-weight:650; min-height:32px; }
+:host .jr-nav button[aria-label] { width:32px; font-size:21px; color:var(--main); }
+:host [data-journal] button:disabled { opacity:.35; cursor:default; }
+:host .jr-hero { position:relative; isolation:isolate; overflow:hidden; background:linear-gradient(120deg,var(--head),var(--surface)); text-align:center; padding:14px 12px; border-radius:17px; font-size:13px; }
+:host .jr-hero::after, :host .jr-hero::before { content:"✦"; position:absolute; color:var(--main); opacity:.24; font-size:26px; z-index:-1; top:13%; left:8%; transform:rotate(-12deg); }
+:host .jr-hero::after { top:auto; left:auto; bottom:10%; right:8%; font-size:16px; }
+:host .jr-hero strong { display:block; color:var(--main); font-size:24px; margin:4px auto; font-variant-numeric:tabular-nums; }
+:host .jr-hero .jr-avatar { width:52px; margin:0 auto 5px; }
+:host .jr-name { overflow-wrap:anywhere; }
+:host [data-journal] .daily-grid { margin:9px 0 12px; }
+:host [data-journal] .daily-grid div { background:var(--surface); padding:9px 11px; }
+:host .jr-note,:host .jr-notice { font-size:12px; padding:10px 12px; border-radius:12px; background:var(--field); color:var(--main); line-height:1.6; margin:8px 0; overflow-wrap:anywhere; }
+:host .jr-figure { border:1px solid var(--line); border-radius:16px; padding:12px; margin-bottom:14px; }
+:host .jr-chart { display:grid; gap:4px; grid-template-columns:repeat(7,minmax(0,1fr)); text-align:center; font-size:11px; margin-bottom:6px; color:var(--secondary); }
+:host .jr-chart.day { grid-template-columns:repeat(24,minmax(0,1fr)); height:54px; gap:3px; align-items:end; }
+:host .jr-chart i { display:block; width:100%; border-radius:6px; background:var(--main); min-height:2px; }
+:host .jr-chart.week button { display:flex; flex-direction:column; justify-content:end; gap:6px; align-items:center; }
+:host .jr-chart.week i { width:11px; }
+:host .jr-chart.month button { border-radius:8px; min-height:29px; background:var(--field); font-weight:600; }
+:host .jr-chart.month [data-intensity="1"] { background:var(--button); }
+:host .jr-chart.month [data-intensity="2"] { background:var(--edge); color:var(--ink); }
+:host .jr-chart.month [data-intensity="3"] { background:var(--main); color:var(--on-main); opacity:.78; }
+:host .jr-chart.month [data-intensity="4"] { background:var(--main); color:var(--on-main); }
+:host .jr-chart.month [aria-current] { outline:1px solid var(--main); outline-offset:1px; }
+:host .jr-role { display:grid; grid-template-columns:41px minmax(0,1fr) 10px; gap:10px; align-items:center; width:100%; border-radius:13px; text-align:left; background:var(--surface); padding:10px; margin-bottom:7px; font-size:12px; }
+:host .jr-role b { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+:host .jr-role div span { flex:none; color:var(--main); font-weight:650; }
+:host .jr-role > span:last-child { font-size:18px; color:var(--main); }
+:host .jr-role .track { margin:6px 0 4px; height:4px; }
+:host .jr-role .track div { height:100%; border-radius:inherit; background:var(--main); }
+:host .jr-avatar { position:relative; display:grid; place-items:center; width:100%; aspect-ratio:1; border-radius:50%; color:var(--main); font-size:17px; font-weight:650; background:var(--button); box-shadow:0 0 0 2px var(--paper); overflow:hidden; }
+:host .jr-avatar img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+:host .jr-options { margin-top:14px; }
+:host .jr-options small, :host .jr-foot { margin:10px 0 4px; overflow-wrap:anywhere; }
+:host .jr-tools { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:14px 0; }
+:host .jr-options small button { margin:6px 7px 0 0; }

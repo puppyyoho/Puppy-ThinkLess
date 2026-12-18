@@ -1,13 +1,16 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset, countOutput } from './core.js?v=2.4.0-beta.1';
-import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.4.0-beta.1';
-import { displayName, mountFloating } from './floating.js?v=2.4.0-beta.1';
+import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset, countOutput } from './core.js?v=2.5.0-beta.1';
+import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.5.0-beta.1';
+import { displayName, mountFloating } from './floating.js?v=2.5.0-beta.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.4.0-beta.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.4.0-beta.1';
+import { snapshot, historyPanel } from './history.js?v=2.5.0-beta.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.5.0-beta.1';
 
-import { createMemory, profileFor } from './profiles.js?v=2.4.0-beta.1';
-import { copyDiagnosis } from './reports.js?v=2.4.0-beta.1';
+import { createMemory, profileFor } from './profiles.js?v=2.5.0-beta.1';
+import { copyDiagnosis } from './reports.js?v=2.5.0-beta.1';
+
+import { trackActivity } from './activity.js?v=2.5.0-beta.1';
+import { mountJournal } from './journal-view.js?v=2.5.0-beta.1';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -47,7 +50,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.4.0-beta.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.5.0-beta.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -74,7 +77,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.4 β1
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.5 β1
   </div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
@@ -136,6 +139,7 @@ panel.innerHTML = `
   </section>
   <label class="switch resume">正文停顿 10 秒自动续写<input type="checkbox" role="switch" data-k="resume"></label>
   <small data-resume-note>单聊流式回复最多尝试一次，会额外发起请求。</small>
+  <button type="button" data-journal-open class="jr-entry">统计报告<span>陪伴时长与角色排行</span>${chevron}</button>
   <label class="switch memory-switch">独立配置记忆<input type="checkbox" role="switch" data-independent></label>
   <div data-profile hidden>
    <b data-profile-name></b>
@@ -180,7 +184,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.4.0-beta.1</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.5.0-beta.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -219,13 +223,19 @@ panel.innerHTML = `
    <small>点选候选即手动指定，从下一次生成起生效。可在独立配置中分别记住标签。</small>
   </div>
  </section>
+ <section data-journal hidden aria-label="统计报告">
+  <div class="line"><button data-journal-back>‹ 返回</button><h3>统计报告</h3><button data-journal-gear>设置</button></div>
+  <div data-journal-body></div>
+ </section>
  <section data-archive hidden>
   <div class="line"><button data-back>‹ 返回</button><h3>生成记录</h3><button data-clear>清空记录</button></div>
-  <div class="nums archive-tabs"><button data-recent aria-pressed="true">最近记录</button><button data-daily aria-pressed="false">每日报告</button><button data-compare aria-pressed="false">方案对比</button></div>
+  <div class="nums archive-tabs"><button data-recent aria-pressed="true">最近记录</button><button data-journal-open aria-pressed="false">统计报告</button><button data-compare aria-pressed="false">方案对比</button></div>
   <small data-memory></small><div data-list></div>
  </section>
 </section>`;
-const ui = mountFloating(host, panel);
+const activity = trackActivity(context,base,host);
+const journal = mountJournal(panel,activity,context);
+const ui = mountFloating(host, panel,journal);
 const timings = mountTimings(panel);
 const timingToggle = $p('[data-times-toggle]');
 timingToggle.onclick = () => {
@@ -613,7 +623,7 @@ async function observeUsage(response, r, elapsed, proc, signal, id) {
 // Observe only matching same-origin requests. Return ST's original promise unchanged.
 const previous = window.fetch;
 window.fetch = function(input, init) {
-    let r, check, progress, proc, routeLabel;
+    let r, check, progress, proc, routeLabel, reportTicket;
     try {
         if (s.monitor && (base.independent || s.mode !== 'off') && typeof init?.body === 'string' && init.method === 'POST') {
             const url = new URL(typeof input === 'string' ? input : input.url, location.href);
@@ -640,6 +650,7 @@ window.fetch = function(input, init) {
                         if (hint && !sent) routeLabel += ' · 提示词未确认';
                     }
                     if (hint && !sent) r.hintMissing = true;
+                    reportTicket = activity.begin(d);
                     check = guard.arm(r, d, init.signal);
                     if (r.stream) progress = trackOutput(() => SillyTavern.getContext(), init.signal);
                     if (progress) proc = SillyTavern.getContext().streamingProcessor;
@@ -696,6 +707,7 @@ window.fetch = function(input, init) {
             timings(r);
         }
         saveRow(row);
+        activity.complete(reportTicket,row);
     });
     return request;
 };

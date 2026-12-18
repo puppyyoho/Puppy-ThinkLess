@@ -1,0 +1,138 @@
+// Calendar and numeric aggregates. Identifiers, never message text or avatar URLs, go to IndexedDB.
+export function identity(group, value) {
+    let a = 0x811c9dc5, b = 0x9e3779b9;
+    for (const c of String(value)) {
+        a = Math.imul(a ^ c.codePointAt(0),16777619);
+        b = Math.imul(b ^ c.codePointAt(0),0x5bd1e995);
+    }
+    return (group ? 'g' : 'c') + (a>>>0).toString(36) + '-' + (b>>>0).toString(36);
+}
+
+export function owner(ctx) {
+    if (ctx.groupId != null && ctx.groupId !== '') return identity(true,ctx.groupId);
+    const avatar = ctx.characters?.[ctx.characterId]?.avatar;
+    return avatar ? identity(false,avatar) : null;
+}
+
+const pad = n => String(n).padStart(2,'0');
+export const dayKey = date => date.getFullYear()+'-'+pad(date.getMonth()+1)+'-'+pad(date.getDate());
+export function period(mode, date, shift = 0) {
+    const start = new Date(date.getFullYear(),date.getMonth(),date.getDate());
+    if (mode === 'month') start.setMonth(start.getMonth()+shift,1);
+    else if (mode === 'week') start.setDate(start.getDate()-(start.getDay()+6)%7 + shift*7);
+    else start.setDate(start.getDate()+shift);
+    const end = new Date(start);
+    if (mode === 'month') end.setMonth(end.getMonth()+1);
+    else end.setDate(end.getDate()+(mode === 'week' ? 7 : 1));
+    const days = [];
+    for (const day = new Date(start); day < end; day.setDate(day.getDate()+1)) days.push(dayKey(day));
+    return {start,end,days};
+}
+
+const sums = ['ms','sent','replies','chars','wait','samples','tokens','measured','requests','complete'];
+export function blank(id, day) {
+    return {id,day,hours:Array(24).fill(0),longest:0,...Object.fromEntries(sums.map(k=>[k,0]))};
+}
+
+export function combine(target, row) {
+    for (const k of sums) target[k] += row[k] || 0;
+    target.longest = Math.max(target.longest,row.longest || 0);
+    row.hours?.forEach((n,i) => target.hours[i] += n);
+    return target;
+}
+
+export function stats(rows, range, id = null) {
+    const all = blank(), people = new Map(), byDay = new Map();
+    for (const row of rows) {
+        if ((id && row.id !== id) || row.day < range.days[0] || row.day > range.days.at(-1)) continue;
+        combine(all,row);
+        if (!people.has(row.id)) people.set(row.id,blank(row.id));
+        combine(people.get(row.id),row);
+        byDay.set(row.day,(byDay.get(row.day)||0)+row.ms);
+    }
+    const ranking = [...people.values()].sort((a,b)=>b.ms-a.ms || b.replies-a.replies);
+    return {...all,ranking,byDay};
+}
+
+export function intervals(id, from, until, sessionStart) {
+    const rows = [];
+    while (from < until) {
+        const at = new Date(from);
+        const day = dayKey(at);
+        const next = new Date(from);
+        next.setHours(next.getHours()+1,0,0,0);
+        const end = Math.min(until,+next);
+        const row = blank(id,day);
+        row.ms = row.hours[at.getHours()] = end-from;
+        row.longest = end-Math.max(sessionStart,at.setHours(0,0,0,0));
+        rows.push(row);
+        from = end;
+    }
+    return rows;
+}
+
+export function validateBackup(input) {
+    if (input?.format !== 'puppy-journal-1' || !Array.isArray(input.rows) || !input.rows.length || input.rows.length > 50000) throw Error();
+    const seen = new Set();
+    const valid = n => Number.isSafeInteger(n) && n >= 0 && n <= 1e11;
+    return input.rows.map(r => {
+        if (typeof r.id !== 'string' || !/^[cg][a-z0-9]{1,7}-[a-z0-9]{1,7}$/.test(r.id) ||
+            typeof r.day !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(r.day) || dayKey(new Date(r.day+'T12:00:00')) !== r.day ||
+            seen.has(r.day+r.id) || ![...sums,'longest'].every(k=>valid(r[k])) ||
+            !Array.isArray(r.hours) || r.hours.length !== 24 || !r.hours.every(valid) ||
+            r.ms !== r.hours.reduce((a,b)=>a+b,0) || r.ms > 26*3600000 || r.longest > r.ms ||
+            r.complete > r.requests || r.measured > r.requests || r.samples > r.requests) throw Error();
+        seen.add(r.day+r.id);
+        return combine(blank(r.id,r.day),r);
+    });
+}
+
+export function openJournal(namespace) {
+    const ready = new Promise((resolve,reject) => {
+        const request = indexedDB.open('puppy-journal-beta-'+namespace,1);
+        request.onupgradeneeded = () => request.result.createObjectStore('days',{keyPath:['day','id']});
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => resolve(request.result);
+    });
+    ready.catch(()=>{});
+    async function transact(write, operation) {
+        const db = await ready;
+        return new Promise((resolve,reject) => {
+            const tx = db.transaction('days',write ? 'readwrite' : 'readonly');
+            tx.onabort = () => reject(tx.error);
+            const result = operation(tx.objectStore('days'));
+            tx.oncomplete = () => resolve(result?.result);
+        });
+    }
+    function add(store,row) {
+        const read = store.get([row.day,row.id]);
+        read.onsuccess = () => store.put(combine(read.result || blank(row.id,row.day),row));
+    }
+    return {
+        read(from,to) {
+            return transact(false, store => store.getAll(from ? IDBKeyRange.bound([from],[to,[]]) : undefined));
+        },
+        append(row) { return transact(true,store => add(store,row)); },
+        replace(rows) {
+            return transact(true,store => {
+                store.clear();
+                for (const row of rows) store.put(row);
+            });
+        },
+        change(id, renameTo) {
+            return transact(true,store => {
+                if (!id) return store.clear();
+                const scan = store.openCursor();
+                scan.onsuccess = () => {
+                    const cursor = scan.result;
+                    if (!cursor) return;
+                    if (cursor.value.id === id) {
+                        if (renameTo) add(store,{...cursor.value,id:renameTo});
+                        cursor.delete();
+                    }
+                    cursor.continue();
+                };
+            });
+        },
+    };
+}
