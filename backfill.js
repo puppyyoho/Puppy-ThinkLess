@@ -1,5 +1,5 @@
-import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.5.0-beta.3';
-import { countOutput } from './core.js?v=2.5.0-beta.3';
+import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.5.0-beta.4';
+import { countOutput } from './core.js?v=2.5.0-beta.4';
 
 const gap = 15*60000;
 export function timestamp(value) {
@@ -128,7 +128,7 @@ export function collector(id, cutoff) {
 }
 
 export async function scanHistory(ctx, list, signal, progress) {
-    const cutoff = new Date().setHours(0,0,0,0);
+    const cutoff = Date.now()+1;
     const rows = [];
     const info = {files:0,failed:0,invalid:0,duplicates:0,empty:0};
     for (const [i,person] of list.entries()) {

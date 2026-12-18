@@ -1,16 +1,16 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset, countOutput } from './core.js?v=2.5.0-beta.3';
-import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.5.0-beta.3';
-import { displayName, mountFloating } from './floating.js?v=2.5.0-beta.3';
+import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset, countOutput } from './core.js?v=2.5.0-beta.4';
+import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.5.0-beta.4';
+import { displayName, mountFloating } from './floating.js?v=2.5.0-beta.4';
 
-import { snapshot, historyPanel } from './history.js?v=2.5.0-beta.3';
-import { stallGuard, trackOutput } from './resume.js?v=2.5.0-beta.3';
+import { snapshot, historyPanel } from './history.js?v=2.5.0-beta.4';
+import { stallGuard, trackOutput } from './resume.js?v=2.5.0-beta.4';
 
-import { createMemory, profileFor } from './profiles.js?v=2.5.0-beta.3';
-import { copyDiagnosis } from './reports.js?v=2.5.0-beta.3';
+import { createMemory, profileFor } from './profiles.js?v=2.5.0-beta.4';
+import { copyDiagnosis } from './reports.js?v=2.5.0-beta.4';
 
-import { trackActivity } from './activity.js?v=2.5.0-beta.3';
-import { mountJournal } from './journal-view.js?v=2.5.0-beta.3';
+import { trackActivity } from './activity.js?v=2.5.0-beta.4';
+import { mountJournal } from './journal-view.js?v=2.5.0-beta.4';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -50,7 +50,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.5.0-beta.3', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.5.0-beta.4', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -77,7 +77,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.5 β3
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.5 β4
   </div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
@@ -184,7 +184,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.5.0-beta.3</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.5.0-beta.4</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">

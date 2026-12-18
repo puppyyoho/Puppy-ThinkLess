@@ -1,7 +1,7 @@
-import { identity, period, stats, dayKey, validateBackup } from './journal.js?v=2.5.0-beta.3';
+import { identity, period, stats, dayKey, validateBackup } from './journal.js?v=2.5.0-beta.4';
 
-import { mountSync } from './auto-sync.js?v=2.5.0-beta.3';
-import { sources, scanHistory, milestones } from './backfill.js?v=2.5.0-beta.3';
+import { mountSync } from './auto-sync.js?v=2.5.0-beta.4';
+import { sources, scanHistory, milestones } from './backfill.js?v=2.5.0-beta.4';
 
 const num = n => n.toLocaleString('zh-CN');
 const mmdd = day => Number(day.slice(5,7))+'月'+Number(day.slice(8))+'日';
@@ -115,7 +115,7 @@ export function mountJournal(root,activity,context,namespace) {
     function offer() {
         const box = el('div','jr-offer');
         box.append(el('b','','自动同步历史统计？'),
-            el('small','','开启后，小狗会在空闲时读取所有角色和群聊的旧档案，补到昨天。只在本机保存统计和同步索引，不保存聊天原文。'));
+            el('small','','开启后，小狗会在空闲时读取所有角色和群聊的档案，包括今天。只在本机保存统计和同步索引，不保存聊天原文。'));
         const actions = el('div','jr-tools');
         for (const [name,value] of [['暂不开启',false],['开启同步',true]]) {
             actions.append(button(name,()=>{invite=false; sync.set(value); render();}));
@@ -132,7 +132,7 @@ export function mountJournal(root,activity,context,namespace) {
         sync.hold(true);
         const entries = sources(ctx);
         const box = el('div','jr-options jr-scan');
-        const subtitle = el('small','','仅在本机处理，补到昨天。已有实时记录的角色当天跳过，重复扫描更新已有历史统计。');
+        const subtitle = el('small','','补录到当前时间。已有实时记录时，每小时取较长的时长，消息数和字数取较大值。');
         const target = el('div','jr-target');
         const search = el('input');
         search.type = 'search';
@@ -199,7 +199,7 @@ export function mountJournal(root,activity,context,namespace) {
                 const messages = saved.reduce((n,r)=>n+r.sent+r.replies,0);
                 const lines = [saved.length ? '已更新 '+people+' 个角色或群聊 · '+days+' 天 · '+num(messages)+' 条消息' : '没有可补入的历史记录。'];
                 if (latest) lines.push(saved.reduce((key,r)=>r.day<key ? r.day : key,latest)+' 至 '+latest);
-                if (rows.length > saved.length) lines.push('跳过 '+(rows.length-saved.length)+' 条已实时统计的日记录');
+                if (rows.length > saved.length) lines.push('跳过 '+(rows.length-saved.length)+' 条无需补录的日记录');
                 if (info.duplicates) lines.push('已去重 '+num(info.duplicates)+' 条消息');
                 if (info.invalid) lines.push('日期不明 '+info.invalid+' 条');
                 if (info.empty) lines.push('未找到档案 '+info.empty+' 个');
@@ -347,7 +347,7 @@ export function mountJournal(root,activity,context,namespace) {
         const compare = !before.ms ? '上期暂无时长' : !delta ? '与上期相同' : '比上期'+(delta>0?'多':'少')+duration(Math.abs(delta));
         hero.append(el('small','',(mode === 'day' ? '' : '活跃 '+t.byDay.size+' 天 · ')+compare));
         content.append(hero);
-        if (t.historical) hero.append(el('small','jr-history','含历史估算 · 间隔超过 15 分钟不计'));
+        if (t.historical) hero.append(el('small','jr-history',t.mixed ? '含历史估算 · 按小时合并' : '含历史估算 · 间隔超过 15 分钟不计'));
         const grid = el('div','daily-grid');
         const metrics = [['发送消息',num(t.sent)+' 条'],['收到回复',num(t.replies)+' 次'],['收到文字',num(t.chars)+' 字'],
             ['输出 tokens',t.measured ? num(t.tokens) : '—'],['累计等首字',t.samples ? (t.wait<60000 ? (t.wait/1000).toFixed(1)+' 秒' : duration(t.wait)) : '—'],

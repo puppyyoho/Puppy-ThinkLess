@@ -1,5 +1,5 @@
-import { collector, fileFacts, readArchive, sources } from './backfill.js?v=2.5.0-beta.3';
-import { identity, owner, dayKey } from './journal.js?v=2.5.0-beta.3';
+import { collector, fileFacts, readArchive, sources } from './backfill.js?v=2.5.0-beta.4';
+import { identity, owner, dayKey } from './journal.js?v=2.5.0-beta.4';
 
 // This separate index is local to one browser. It never enters backups or ST settings.
 function openIndex(name) {
@@ -64,14 +64,15 @@ export async function syncPerson(ctx,person,signal,index,save,progress,now = new
     const prev = await index.get(marker);
     signal.throwIfAborted();
     const digest = identity(false,JSON.stringify(files.map(f=>[f.key,f.stamp])));
-    const cutoff = new Date(now).setHours(0,0,0,0);
+    const cutoff = +now+1;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    if (files.every(f=>f.stamp) && prev?.digest === digest && prev.zone === zone &&
-        (prev.cutoff === cutoff || (!prev.pending && prev.cutoff < cutoff))) return 0;
+    // Rebuild beta.3's midnight-only summaries from existing checkpoints once.
+    if (files.every(f=>f.stamp) && prev?.version === 2 && prev.digest === digest &&
+        prev.zone === zone && prev.cutoff <= cutoff && (!prev.next || prev.next >= cutoff)) return 0;
     // Invalidate before updating checkpoints. An interrupted edit might later be reverted.
     await index.remove(marker);
     const gather = collector(person.id,cutoff);
-    let pending = false;
+    let next = Infinity;
     for (const [i,{file,key,stamp}] of files.entries()) {
         signal.throwIfAborted();
         progress(i+1,files.length);
@@ -92,7 +93,11 @@ export async function syncPerson(ctx,person,signal,index,save,progress,now = new
             if (stamp) await index.put(key,record);
         }
         signal.throwIfAborted();
-        pending ||= record.points.some(p=>p && (p[0]>=cutoff || p[5]>=cutoff));
+        for (const p of record.points) {
+            if (!p) continue;
+            if (p[0] >= cutoff) next = Math.min(next,p[0]);
+            if (p[5] >= cutoff) next = Math.min(next,p[5]);
+        }
         gather.addFacts(record);
         await rest(stamp ? 15 : 50);
     }
@@ -103,7 +108,7 @@ export async function syncPerson(ctx,person,signal,index,save,progress,now = new
     const keys = new Set(files.map(f=>f.key));
     for (const old of prev?.keys || []) if (!keys.has(old)) await index.remove(old);
     signal.throwIfAborted();
-    await index.put(marker,{digest,cutoff,zone,pending,keys:[...keys]});
+    await index.put(marker,{version:2,digest,cutoff,zone,next,keys:[...keys]});
     return saved.length;
 }
 

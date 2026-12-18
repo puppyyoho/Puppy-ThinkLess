@@ -35,6 +35,7 @@ export function blank(id, day) {
 }
 
 export function combine(target, row) {
+    if (row.mixed) target.mixed = true;
     for (const k of sums) target[k] += row[k] || 0;
     if (row.historical === true) {
         target.historical = true;
@@ -43,6 +44,23 @@ export function combine(target, row) {
     target.longest = Math.max(target.longest,row.longest || 0);
     row.hours?.forEach((n,i) => target.hours[i] += n);
     return target;
+}
+
+// Older builds kept hourly totals only. Where intervals may overlap, retain
+// the larger measurement per hour; never add the same day to itself.
+export function reconcile(existing, archive) {
+    if (!existing || (existing.historical && !existing.mixed)) return archive;
+    const out = {...existing};
+    out.hours = existing.hours.map((n,i)=>Math.max(n,archive.hours[i]));
+    out.ms = out.hours.reduce((a,b)=>a+b,0);
+    for (const k of ['sent','replies','chars','longest','tokens','measured']) {
+        out[k] = Math.max(existing[k],archive[k]);
+    }
+    const fields = ['genMs','genCount','thoughtTokens','thoughtSamples'];
+    for (const k of fields) out[k] = Math.max(existing[k] || 0,archive[k] || 0);
+    if (![...sums,'longest',...fields].some(k=>out[k] > (existing[k] || 0))) return null;
+    out.mixed = out.historical = true;
+    return out;
 }
 
 export function stats(rows, range, id = null) {
@@ -85,7 +103,8 @@ export function validateBackup(input) {
             seen.has(r.day+r.id) || ![...sums,'longest'].every(k=>valid(r[k])) ||
             !Array.isArray(r.hours) || r.hours.length !== 24 || !r.hours.every(valid) ||
             r.ms !== r.hours.reduce((a,b)=>a+b,0) || r.ms > 26*3600000 || r.longest > r.ms ||
-            r.complete > r.requests || r.measured > (r.historical === true ? r.replies : r.requests) || r.samples > r.requests ||
+            (r.mixed != null && (r.mixed !== true || r.historical !== true)) ||
+            r.complete > r.requests || r.measured > (r.historical === true ? r.replies+(r.mixed ? r.requests : 0) : r.requests) || r.samples > r.requests ||
             (r.historical === true && (!['genMs','genCount','thoughtTokens','thoughtSamples'].every(k=>valid(r[k])) ||
               r.genCount > r.replies || r.thoughtSamples > r.replies))) throw Error();
         seen.add(r.day+r.id);
@@ -112,7 +131,13 @@ export function openJournal(namespace) {
     }
     function add(store,row) {
         const read = store.get([row.day,row.id]);
-        read.onsuccess = () => store.put(combine(read.result || blank(row.id,row.day),row));
+        read.onsuccess = () => {
+            const current = read.result;
+            const mixed = current && !!current.historical !== !!row.historical;
+            const next = combine(current || blank(row.id,row.day),row);
+            if (mixed) next.mixed = true;
+            store.put(next);
+        };
     }
     return {
         read(from,to) {
@@ -133,9 +158,10 @@ export function openJournal(namespace) {
                 for (const row of rows) {
                     const read = store.get([row.day,row.id]);
                     read.onsuccess = () => {
-                        if (read.result && !read.result.historical) return;
-                        store.put(row);
-                        saved.push(row);
+                        const merged = reconcile(read.result,row);
+                        if (!merged) return;
+                        store.put(merged);
+                        saved.push(merged);
                     };
                 }
             });
