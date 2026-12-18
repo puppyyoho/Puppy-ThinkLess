@@ -1,4 +1,4 @@
-import { mountSayings } from './sayings.js?v=2.3.0';
+import { mountSayings } from './sayings.js?v=2.4.0-beta.1';
 
 export const displayName = 'Puppy ThinkLess · 嘎嘎烧烤';
 
@@ -48,6 +48,58 @@ function mountAppearance(host, root, prefs, save) {
     apply();
 }
 
+function mountPhoto(root) {
+    const key = 'puppyThinkLess.beta.photo.v24';
+    const find = selector => root.querySelector(selector);
+    const images = root.querySelectorAll('.puppy-art img');
+    const original = images[0].src;
+    const file = find('[data-photo-file]');
+    const select = find('[data-photo-pick]');
+    const reset = find('[data-photo-reset]');
+    const note = find('[data-photo-note]');
+    function apply(data) {
+        for (const image of images) {
+            image.src = data || original;
+            image.classList.toggle('custom', !!data);
+        }
+        reset.hidden = !data;
+        note.textContent = data ? '仅保存在本机，点恢复可换回小狗。' : 'PNG、JPG、WebP · 居中裁剪，仅存本机。';
+    }
+    let saved;
+    try { saved = localStorage.getItem(key); } catch {}
+    apply(/^data:image\/(png|webp);base64,/.test(saved) ? saved : null);
+    select.onclick = () => file.click();
+    reset.onclick = () => {
+        try { localStorage.removeItem(key); apply(null); }
+        catch { note.textContent = '无法清除本地图片，请检查浏览器存储权限。'; }
+    };
+    file.onchange = async () => {
+        const photo = file.files?.[0];
+        file.value = '';
+        if (!photo) return;
+        if (!['image/png','image/jpeg','image/webp'].includes(photo.type) || photo.size > 8*1024*1024) {
+            note.textContent = '请选 8 MB 以内的 PNG、JPG 或 WebP。';
+            return;
+        }
+        const url = URL.createObjectURL(photo);
+        select.disabled = reset.disabled = true;
+        try {
+            const img = new Image();
+            img.src = url;
+            await img.decode();
+            const w = img.naturalWidth, h = img.naturalHeight;
+            const side = Math.min(w,h);
+            const canvas = document.createElement('canvas');
+            canvas.width = canvas.height = 240;
+            canvas.getContext('2d').drawImage(img,(w-side)/2,(h-side)/2,side,side,0,0,240,240);
+            const data = canvas.toDataURL('image/webp',.9);
+            try { localStorage.setItem(key,data); apply(data); }
+            catch { note.textContent = '本地存储不足，图片未更换。'; }
+        } catch { note.textContent = '图片读取失败，请换一张试试。'; }
+        finally { URL.revokeObjectURL(url); select.disabled = reset.disabled = false; }
+    };
+}
+
 // Position, size and appearance are local to this browser.
 export function mountFloating(host, root) {
     const find = selector => root.querySelector(selector);
@@ -62,13 +114,23 @@ export function mountFloating(host, root) {
     const liveTime = find('[data-live-time]');
     const liveKey = find('[data-live-key]');
     const liveDetail = find('[data-live-detail]');
-    const key = 'puppyThinkLess.launcher.v1';
+    const key = 'puppyThinkLess.beta.launcher.v24';
     const clamp = (n, min, max) => Math.max(min, Math.min(n, max));
     let prefs = {};
-    try { prefs = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem('puppyThinkLess.beta.launcher.v22') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v21') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v2')) || {}; } catch {}
+    try { prefs = JSON.parse(localStorage.getItem(key) ?? localStorage.getItem('puppyThinkLess.launcher.v1') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v22') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v21') ?? localStorage.getItem('puppyThinkLess.beta.launcher.v2')) || {}; } catch {}
     if (typeof prefs !== 'object' || Array.isArray(prefs)) prefs = {};
     const save = () => { try { localStorage.setItem(key, JSON.stringify(prefs)); } catch {} };
     mountAppearance(host, root, prefs, save);
+    mountPhoto(root);
+    const dock = find('[data-dock]');
+    dock.checked = prefs.dock === true;
+    host.toggleAttribute('data-dock',dock.checked);
+    dock.onchange = () => {
+        prefs.dock = dock.checked;
+        host.toggleAttribute('data-dock',dock.checked);
+        place();
+        save();
+    };
     const menu = document.createElement('div');
     menu.className = 'inline-drawer';
     menu.innerHTML = `<div class="inline-drawer-toggle inline-drawer-header">
@@ -127,7 +189,9 @@ export function mountFloating(host, root) {
     }
     function placeBall() {
         const {x,y,w,h,dx,dy} = bounds();
-        const left = x + clamp(Number.isFinite(prefs.x) ? prefs.x : .985, 0, 1) * dx;
+        const fraction = clamp(Number.isFinite(prefs.x) ? prefs.x : .985, 0, 1);
+        const snap = dock.checked && !(drag && suppress);
+        const left = x + (snap ? Math.round(fraction) : fraction) * dx;
         const top = y + clamp(Number.isFinite(prefs.y) ? prefs.y : .62, 0, 1) * dy;
         ball.style.left = Math.round(left) + 'px';
         ball.style.top = Math.round(top) + 'px';
@@ -185,6 +249,7 @@ export function mountFloating(host, root) {
         ball.style.visibility = '';
         place();
         if (open) {
+            host.dispatchEvent(new Event('puppy-open'));
             card.scrollTop = 0;
             find('[data-close]').focus({preventScroll:true});
         }
@@ -209,8 +274,14 @@ export function mountFloating(host, root) {
     });
     function endDrag(e) {
         if (drag?.id !== e.pointerId) return;
-        if (suppress) save();
         drag = null;
+        if (suppress) {
+            if (dock.checked) {
+                prefs.x = Math.round(prefs.x);
+                place();
+            }
+            save();
+        }
     }
     for (const event of ['pointerup','pointercancel','lostpointercapture']) ball.addEventListener(event, endDrag);
     ball.addEventListener('click', e => {

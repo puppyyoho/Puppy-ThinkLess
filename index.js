@@ -1,19 +1,26 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset } from './core.js?v=2.3.0';
-import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.3.0';
-import { displayName, mountFloating } from './floating.js?v=2.3.0';
+import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset, countOutput } from './core.js?v=2.4.0-beta.1';
+import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.4.0-beta.1';
+import { displayName, mountFloating } from './floating.js?v=2.4.0-beta.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.3.0';
-import { stallGuard, trackOutput } from './resume.js?v=2.3.0';
+import { snapshot, historyPanel } from './history.js?v=2.4.0-beta.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.4.0-beta.1';
 
-const ctx = SillyTavern.getContext();
-const key = 'puppyThinkLess';
+import { createMemory, profileFor } from './profiles.js?v=2.4.0-beta.1';
+import { copyDiagnosis } from './reports.js?v=2.4.0-beta.1';
+
+const context = () => SillyTavern.getContext();
+const ctx = context();
+const key = 'puppyThinkLessBeta24';
 const saved = ctx.extensionSettings[key] ?? {
-    ...(ctx.extensionSettings.puppyThinkLessBeta22 ?? ctx.extensionSettings.puppyThinkLessBeta21 ?? ctx.extensionSettings.puppyThinkLessBeta2), resume:false,
+    ...(ctx.extensionSettings.puppyThinkLess ?? ctx.extensionSettings.puppyThinkLessBeta22 ?? ctx.extensionSettings.puppyThinkLessBeta21 ?? ctx.extensionSettings.puppyThinkLessBeta2), resume:false,
 };
-const s = ctx.extensionSettings[key] = normalize(saved);
+const base = ctx.extensionSettings[key] = normalize(saved);
 // Before 2.1, LOW alone never appended a prompt, even with counting enabled.
-if (saved.mode === 'low' && saved.protection == null) s.protection = 'check';
+if (saved.mode === 'low' && saved.protection == null) base.protection = 'check';
+const memory = createMemory(base);
+const s = memory.view;
+memory.select(profileFor(ctx));
 const puppy = new URL('./puppy.png', import.meta.url).href;
 const icon = (paths, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${paths}</svg>`;
 const modes = [
@@ -40,7 +47,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.3.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.4.0-beta.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -67,7 +74,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.3.0
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.4 β1
   </div>
   <img class="mascot" alt="" src="${puppy}" draggable="false">
   <div class="actions">
@@ -119,13 +126,22 @@ panel.innerHTML = `
    <small data-extra></small>
    <small data-status></small>
   </section>
-  <button type="button" class="line" aria-controls="pt-times" aria-expanded="false" data-times-toggle>本次耗时<span>展开</span></button>
+  <div class="diagnose">
+   <button type="button" class="line" aria-controls="pt-times" aria-expanded="false" data-times-toggle>本次耗时<span>展开</span></button>
+   <button type="button" data-copy aria-live="polite">复制诊断</button>
+  </div>
   <section id="pt-times" hidden>
    <small data-sent></small><div data-timing></div>
    <small>从发出请求开始计时。首个数据块可能是心跳，酒馆显示以关联的正文区域首次更新估计。无法测量时显示 —。</small>
   </section>
   <label class="switch resume">正文停顿 10 秒自动续写<input type="checkbox" role="switch" data-k="resume"></label>
   <small data-resume-note>单聊流式回复最多尝试一次，会额外发起请求。</small>
+  <label class="switch memory-switch">独立配置记忆<input type="checkbox" role="switch" data-independent></label>
+  <div data-profile hidden>
+   <b data-profile-name></b>
+   <small data-profile-note></small>
+   <button type="button" data-forget hidden>恢复通用配置</button>
+  </div>
   <button type="button" data-page="appearance">
    ${icon('<path d="M12 3a9 9 0 1 0 0 18c2 0 2.5-1.7 1.5-3-1.4-2 0-4 2-4H18c2 0 3-1.6 3-3.5C21 6.5 17 3 12 3Z"/><path d="M7 13h.1M9 8.5h.1M14 7h.1M17.5 10h.1" stroke-width="2.8"/>',16)}
    外观<span data-look-label></span>${chevron}
@@ -164,7 +180,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.3.0</small>
+   <small>OpenAI 兼容 / Vertex AI · v2.4.0-beta.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -178,6 +194,16 @@ panel.innerHTML = `
    </div>
    <h3>主题配色</h3>
    <div role="group" aria-label="主题配色" class="swatches"></div>
+   <h3>悬浮球</h3>
+   <div class="photo">
+    <div class="puppy-art" aria-hidden="true"><img alt="" src="${puppy}" draggable="false"></div>
+    <input hidden type="file" accept="image/png,image/jpeg,image/webp" data-photo-file>
+    <button type="button" data-photo-pick>更换图片</button>
+    <button type="button" data-photo-reset>恢复</button>
+   </div>
+   <small data-photo-note role="status"></small>
+   <label class="switch">自动贴边<input type="checkbox" role="switch" data-dock></label>
+   <small>松手后吸附到较近的一侧，空闲时淡化。</small>
   </div>
   <div data-tag-settings hidden>
    <div class="manual-tag">
@@ -190,12 +216,12 @@ panel.innerHTML = `
    </div>
    <h3>本次候选</h3>
    <div data-candidates></div>
-   <small>点选候选即手动指定，从下一次生成起生效。切换预设后仍保留，直到改回自动识别。</small>
+   <small>点选候选即手动指定，从下一次生成起生效。可在独立配置中分别记住标签。</small>
   </div>
  </section>
  <section data-archive hidden>
   <div class="line"><button data-back>‹ 返回</button><h3>生成记录</h3><button data-clear>清空记录</button></div>
-  <div class="nums archive-tabs"><button data-recent aria-pressed="true">最近记录</button><button data-compare aria-pressed="false">方案对比</button></div>
+  <div class="nums archive-tabs"><button data-recent aria-pressed="true">最近记录</button><button data-daily aria-pressed="false">每日报告</button><button data-compare aria-pressed="false">方案对比</button></div>
   <small data-memory></small><div data-list></div>
  </section>
 </section>`;
@@ -210,7 +236,17 @@ timingToggle.onclick = () => {
     if (!box.hidden) box.scrollIntoView({block:'nearest'});
 };
 const guard = stallGuard(() => SillyTavern.getContext(), () => s.resume && s.monitor && s.mode !== 'off');
-let displayed;
+let displayed, diagnostic;
+const copy = $p('[data-copy]');
+copy.onclick = () => {
+    if (diagnostic) return copyDiagnosis(copy, diagnostic);
+    const cfg = context().chatCompletionSettings ?? {};
+    const profile = profileFor(context());
+    copyDiagnosis(copy, {
+        idle:true, family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
+        mode:s.mode, monitor:s.monitor, transport:s.transport, protect:s.preserve, protection:s.protection,
+    });
+};
 const saveRow = historyPanel(panel, deleted => {
     if (displayed && (deleted == null || deleted === displayed)) reset();
 });
@@ -222,7 +258,20 @@ function showTag() {
     const text = s.tagMode === 'manual' ? '手动 · ' + s.tagName : '自动 · ' + (recognized || tagStatus);
     if (el.textContent !== text) el.textContent = el.title = text;
 }
+const independent = $p('[data-independent]');
+const forget = $p('[data-forget]');
+function showProfile() {
+    const p = memory.current;
+    independent.checked = !!base.independent;
+    $p('[data-profile]').hidden = !independent.checked;
+    $p('[data-profile-name]').textContent = p ? p.preset + (p.vertex ? ' · Vertex AI' : ' · OpenAI 兼容') + '\n' + p.model : '当前使用通用配置';
+    $p('[data-profile-note]').textContent = p
+        ? (memory.saved ? '已独立保存。' : '更改后按预设、模型和渠道保存。') + '自动续写、统计开关和额外模型 ID 共用。'
+        : '选择聊天补全预设和模型后，可分别记住设置。';
+    forget.hidden = !memory.saved;
+}
 function sync() {
+    showProfile();
     showTag();
     const vertex = SillyTavern.getContext().chatCompletionSettings?.chat_completion_source === 'vertexai';
     const budget = ['soft','prompt'].includes(s.mode);
@@ -268,7 +317,7 @@ function hasForeground() {
 function reset() {
     active = false;
     foregroundSignal = undefined;
-    displayed = null;
+    displayed = diagnostic = null;
     generation++;
     clearInterval(timer);
     const off = s.mode === 'off' || !s.monitor;
@@ -288,6 +337,7 @@ function reset() {
 function changed() {
     guard.cancel();
     if (!s.monitor) { s.usage = false; s.resume = false; }
+    memory.save();
     sync();
     if (active && s.monitor && s.mode !== 'off') {
         $p('[data-route-note]').textContent = '更改从下一次请求生效，统计仍显示当前回复。';
@@ -318,6 +368,8 @@ function chooseTag(tag) {
     recognized = '';
     tagStatus = '待识别';
     if (active) $p('[data-route-note]').textContent = '更改从下一次请求生效，统计仍显示当前回复。';
+    memory.save();
+    showProfile();
     showTag();
     ctx.saveSettingsDebounced();
     returnToMain();
@@ -389,11 +441,40 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
 for (const btn of panel.querySelectorAll('[data-n]')) btn.addEventListener('click', () => {
     if (+btn.dataset.n !== s.budget) { s.budget = +btn.dataset.n; changed(); }
 });
+function refreshProfile(force = false) {
+    const p = profileFor(context());
+    if (!force && p?.id === memory.current?.id) return;
+    if (base.independent || force) guard.cancel();
+    memory.select(p);
+    options = [];
+    recognized = '';
+    tagStatus = '待识别';
+    sync();
+    if (!active && (base.independent || force)) reset();
+    if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
+}
+independent.onchange = () => {
+    memory.toggle(independent.checked);
+    refreshProfile(true);
+    ctx.saveSettingsDebounced();
+};
+forget.onclick = () => {
+    memory.forget();
+    refreshProfile(true);
+    ctx.saveSettingsDebounced();
+};
 sync();
 reset();
-if (ctx.eventTypes.CHATCOMPLETION_SOURCE_CHANGED) ctx.eventSource.on(ctx.eventTypes.CHATCOMPLETION_SOURCE_CHANGED, sync);
+host.addEventListener('puppy-open', () => refreshProfile());
+for (const event of ['CHATCOMPLETION_SOURCE_CHANGED','CHATCOMPLETION_MODEL_CHANGED','SETTINGS_LOADED','APP_READY']) {
+    if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => { refreshProfile(); sync(); });
+}
+document.addEventListener('change', event => {
+    if (['custom_model_id','custom_api_url_text','vertexai_region','model_vertexai_select'].includes(event.target.id)) refreshProfile();
+});
 for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']) {
     if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => {
+        refreshProfile();
         options = [];
         recognized = '';
         tagStatus = '待识别';
@@ -403,11 +484,14 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
 }
 
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
-    if (s.mode === 'off' || !matches(data, s)) return;
+    if (!matches(data, s)) return;
+    if (!hasForeground()) refreshProfile();
+    const config = base.independent ? memory.resolve(profileFor(context(),data)) : s;
+    if (config.mode === 'off') return;
     // This event has no AbortSignal. Always prepare the request, but don't
     // clear the active chat's UI for another extension's concurrent request.
     if (hasForeground()) {
-        prepare(data, s, yaml);
+        prepare(data, config, yaml);
         return;
     }
     sync();
@@ -417,7 +501,7 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     tagStatus = options.length > 1 ? options.length + ' 个候选' : options.length ? '待确认 ' + options[0] : '待识别';
     showTag();
     if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
-    const note = prepare(data, s, yaml);
+    const note = prepare(data, config, yaml);
     $p('[data-status]').textContent = data.model + ' · ' + note;
 });
 
@@ -435,6 +519,8 @@ function draw(r, now, done) {
             showTag();
         }
     }
+    diagnostic = snapshot(r, now);
+    diagnostic.status = phase(r,done);
     timings(r);
     const warn = r.failure || r.error || r.statsLost || r.unconfirmed || ['length','content_filter'].includes(r.finish);
     ui.state(warn ? 'warn' : !done ? 'busy' : r.target != null && r.thoughts > r.target ? 'over' : 'done');
@@ -514,6 +600,9 @@ async function observeUsage(response, r, elapsed, proc, signal, id) {
     }
     if (!proc?.isFinished || !proc.result?.trim()) return;
     r.localDone = true;
+    r.outputChars = 0;
+    r.partialTag = '';
+    countOutput(r,proc.result,true);
     if (!r.protect) return;
     // Recount once, from the start, without duplicating partially parsed text.
     const local = {tagMode:r.tagMode, tagName:r.tagName, tagOptions:r.tagOptions};
@@ -526,18 +615,19 @@ const previous = window.fetch;
 window.fetch = function(input, init) {
     let r, check, progress, proc, routeLabel;
     try {
-        if (s.monitor && s.mode !== 'off' && typeof init?.body === 'string' && init.method === 'POST') {
+        if (s.monitor && (base.independent || s.mode !== 'off') && typeof init?.body === 'string' && init.method === 'POST') {
             const url = new URL(typeof input === 'string' ? input : input.url, location.href);
             if (url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate') {
                 const d = JSON.parse(init.body);
+                const s = base.independent ? memory.resolve(profileFor(context(),d)) : memory.view;
                 const background = hasForeground() && (init.signal !== foregroundSignal || d.type === 'quiet');
-                if (matches(d, s) && !background) {
+                if (s.mode !== 'off' && matches(d, s) && !background) {
                     const effective = withPresetMinimum(s,d.messages);
                     const {hint, sent, controlSent} = inspectHints(d.messages,effective);
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
-                        outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
+                        outputChars: 0, hintSent:!!(hint && sent), outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
                         tagMode:s.tagMode, tagOptions:tagCandidates(d.messages),
                         protection:s.protection, words: s.preserve ? effective.words : 0,
                         target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
@@ -589,6 +679,7 @@ window.fetch = function(input, init) {
     }).catch(() => {
         r.statsLost = true;
     }).finally(async () => {
+        countOutput(r,'',true);
         const duration = elapsed();
         if (id === generation) clearInterval(timer);
         const displayDone = finishDisplay?.();
@@ -599,8 +690,12 @@ window.fetch = function(input, init) {
             draw(r, duration, true);
         }
         await displayDone;
-        if (id === generation) timings(r);
-        saveRow(snapshot(r, duration));
+        const row = snapshot(r,duration);
+        if (id === generation) {
+            diagnostic = row;
+            timings(r);
+        }
+        saveRow(row);
     });
     return request;
 };

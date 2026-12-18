@@ -1,7 +1,9 @@
-import { phase, fragmentEstimate } from './core.js?v=2.3.0';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.3.0';
+import { phase, fragmentEstimate } from './core.js?v=2.4.0-beta.1';
+import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.4.0-beta.1';
 
-const key = 'puppyThinkLess.stats.v1';
+import { copyDiagnosis, renderDaily, summarize } from './reports.js?v=2.4.0-beta.1';
+
+const key = 'puppyThinkLess.beta.stats.v24';
 const limit = 50;
 const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 
@@ -12,6 +14,7 @@ export function snapshot(r, duration) {
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
+        outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent,
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
         protect: !!r.protect, malformed: !!r.malformed, ambiguous: !!r.ambiguous, stream: !!r.stream, route: r.route,
@@ -29,12 +32,16 @@ export function historyPanel(root, onDelete) {
     let cache = [];
     let persistent = true;
     let confirmTimer;
-    let comparing = false;
+    let tab = 'recent';
+    let selectedDay;
+    let previous = {};
 
     function read() {
         if (!persistent) return cache;
         try {
-            const saved = JSON.parse(localStorage.getItem(key) || '[]');
+            const stored = JSON.parse(localStorage.getItem(key) || '{}');
+            previous = stored.previous || {};
+            const saved = stored.rows || [];
             if (Array.isArray(saved)) cache = saved.filter(x => x && typeof x.id === 'string' && Number.isFinite(x.duration)).slice(0, limit);
         } catch { persistent = false; }
         return cache;
@@ -48,8 +55,10 @@ export function historyPanel(root, onDelete) {
         const rows = read();
         disarm();
         opener.textContent = '记录 · ' + rows.length;
-        clear.disabled = !rows.length;
-        find('[data-recent]').setAttribute('aria-pressed', String(!comparing));
+        clear.disabled = !rows.length && !Object.values(previous).some(day => day.count);
+        const comparing = tab === 'compare';
+        find('[data-daily]').setAttribute('aria-pressed', String(tab === 'daily'));
+        find('[data-recent]').setAttribute('aria-pressed', String(tab === 'recent'));
         find('[data-compare]').setAttribute('aria-pressed', String(comparing));
         const comparable = comparing ? rows.filter(row => row.route) : [];
         note.textContent = comparing && !comparable.length ? '暂无可对比的记录。生成一条新回复后再来看看。' :
@@ -57,6 +66,10 @@ export function historyPanel(root, onDelete) {
             !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
+        if (tab === 'daily') {
+            note.textContent = persistent ? '近 7 天 · 点选日期查看' : '本地存储不可用，仅保留本页记录';
+            return renderDaily(list, rows, previous, selectedDay, date => { selectedDay = date; render(); });
+        }
         if (comparing) return renderComparison(list, comparable);
         for (const row of rows) {
             const item = document.createElement('article');
@@ -100,13 +113,18 @@ export function historyPanel(root, onDelete) {
             item.append(line,stat,metrics);
             if (row.route) item.append(delivery);
             item.append(extra);
+            const copy = document.createElement('button');
+            copy.textContent = '复制诊断';
+            copy.onclick = () => copyDiagnosis(copy,row);
+            item.append(copy);
             list.append(item);
         }
     }
-    function write(rows) {
+    function write(rows, clearAll = false) {
         cache = rows.slice(0, limit);
+        previous = clearAll ? {} : summarize(rows.slice(limit),previous);
         try {
-            if (cache.length) localStorage.setItem(key, JSON.stringify(cache));
+            if (cache.length || Object.values(previous).some(day => day.count)) localStorage.setItem(key, JSON.stringify({rows:cache,previous}));
             else localStorage.removeItem(key);
         } catch { persistent = false; }
         render();
@@ -118,13 +136,14 @@ export function historyPanel(root, onDelete) {
         else disarm();
         card.scrollTop = 0;
     }
-    opener.onclick = () => { comparing = false; show(true); };
-    find('[data-recent]').onclick = () => { comparing = false; render(); };
-    find('[data-compare]').onclick = () => { comparing = true; render(); };
+    opener.onclick = () => { tab = 'recent'; show(true); };
+    find('[data-recent]').onclick = () => { tab = 'recent'; render(); };
+    find('[data-compare]').onclick = () => { tab = 'compare'; render(); };
+    find('[data-daily]').onclick = () => { tab = 'daily'; selectedDay = null; render(); };
     find('[data-back]').onclick = () => show(false);
     clear.onclick = () => {
         if (confirmTimer) {
-            write([]);
+            write([],true);
             onDelete(null);
         } else {
             clear.textContent = '再次点击清空';
