@@ -1,7 +1,7 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
-    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal',
+    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', composition:false,
 };
 
 export function modelFamily(model) {
@@ -16,20 +16,37 @@ export function modelFamily(model) {
     if (neon >= 0) return 'Neon';
 }
 
+export function isOpenRouter(data) {
+    if (data?.chat_completion_source === 'openrouter') return true;
+    if (data?.chat_completion_source !== 'custom' || !data.custom_url) return false;
+    try {
+        const url = new URL(data.custom_url);
+        return url.origin === 'https://openrouter.ai' && /^\/api\/v1\/*$/.test(url.pathname);
+    } catch { return false; }
+}
+
 export function matches(data, settings) {
-    if (!['custom','vertexai'].includes(data?.chat_completion_source) || typeof data.model !== 'string') return false;
+    if (!['custom','vertexai','openrouter'].includes(data?.chat_completion_source) || typeof data.model !== 'string') return false;
     const id = data.model.trim().toLowerCase();
     return Boolean(id) && (id === settings.alias.trim().toLowerCase() || !!modelFamily(id));
 }
 
+const tagPattern = /^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u;
+export function parseTagName(value) {
+    if (typeof value !== 'string') return '';
+    const name = value.trim().replace(/^<([^<>]+)>$/, '$1').trim();
+    return tagPattern.test(name) ? name : '';
+}
+
 export function normalize(old = {}) {
     const s = { ...defaults, ...old };
+    s.composition = old.composition === true;
     s.monitor ??= defaults.monitor;
     if (!old.revision && [32,64].includes(Number(s.budget))) s.budget = 0;
     s.revision = 13;
     s.budget = Math.max(0, Math.min(8192, Math.round(Number(s.budget) || 0)));
     s.words = Math.max(0, Math.min(20000, Math.round(Number(s.words) || 0)));
-    s.tagName = /^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u.test(String(s.tagName || '')) ? s.tagName : defaults.tagName;
+    s.tagName = parseTagName(s.tagName) || defaults.tagName;
     // Keep custom choices made in beta.1, which did not have a mode switch.
     if (!['auto','manual'].includes(old.tagMode)) {
         s.tagMode = s.tagName === defaults.tagName ? 'auto' : 'manual';
@@ -46,21 +63,23 @@ const recognizable = /^(?:story[-_]?(?:record|analysis)|(?:plot|scene|character|
 const reserved = /^(?:story|main|body|text|content|response|reply|answer|final|output|narrative|message|正文|文本|回复|故事|剧情|对话|内容|世界书|人物设定|状态栏|html|head|title|script|style|div|section|span|details|summary|p|hr|br|b|i|em|strong|ul|ol|li|h[1-6]|table|tr|td|code|pre|system|user|assistant|example|context|history|worldinfo|character|rules|instructions?|format|template|status|memory)$/i;
 const description = /创作记录|创作分析|剧情分析|剧情推演|故事记录|情节分析|角色分析|创作思路|剧情构思|思维链|可见分析|写作思路|story record|plot analysis/i;
 
-function* presetTexts(messages) {
+function* presetTexts(messages, skipExamples = false) {
     for (const m of Array.isArray(messages) ? messages : []) {
         if (!['system','developer'].includes(m?.role)) continue;
+        if (skipExamples && /^example_(user|assistant)$/i.test(m.name)) continue;
         if (typeof m.content === 'string') yield m.content;
         else if (Array.isArray(m.content)) {
-            for (const p of m.content) if (typeof p?.text === 'string') yield p.text;
+            for (const p of m.content) if (typeof p?.text === 'string' && (!skipExamples || !p.type || p.type==='text')) yield p.text;
         }
     }
 }
 
-export function tagCandidates(messages) {
+export function tagCandidates(messages, composition = false) {
     const found = new Map();
-    for (const text of presetTexts(messages)) {
+    for (const text of presetTexts(messages,composition)) {
         for (const match of text.matchAll(/<([\p{L}][\p{L}\p{N}_.:-]{0,47})(?:\s+[^<>\n]{0,160})?>/gu)) {
             const name = match[1], id = name.toLowerCase();
+            if (composition && id === 'composition_session') continue;
             if (reserved.test(id) || found.has(id) || match[0].endsWith('/>')) continue;
             const end = match.index + match[0].length;
             const before = text.slice(Math.max(0,match.index-36),match.index).replace(/\r?\n[ \t]*$/, ' ').split(/[<>。；\n]/).pop();
@@ -68,7 +87,9 @@ export function tagCandidates(messages) {
             if (/(?:不要|禁止|不得|无需|避免|不要使用|不可|do not|never)\s*(?:使用|输出|添加|生成|显示)?\s*$/i.test(before)) continue;
             if (/(?:正文|主文|最终回复|故事内容|故事正文)\s*[:：]?\s*$/.test(before) || /^\s*(?:正文|主文|故事内容)/.test(after)) continue;
             const contextual = description.test(before.split(/[，,]/).pop()) || description.test(after.split(/[，,]/)[0]);
-            if (recognizable.test(id) || contextual ||
+            const outline = composition && /^[#>*\s-]*(?:phase|step)\b/i.test(text.slice(end,end+96)) &&
+                text.indexOf('</'+name+'>',end) !== -1;
+            if (recognizable.test(id) || contextual || outline ||
                 /^(?:analysis|plan|planning|thinking|think|cot|outline|思维链|思考|构思)$/i.test(id) &&
                 /(?:输出|格式|标签|写入|展示|可见|包裹|output|format|write)/i.test(before + after)) {
                 found.set(id,name);
@@ -130,12 +151,15 @@ function presetBounds(text, names) {
 
 // Only use one explicit, closed output template. A heading elsewhere in a
 // character card, a chat turn or a rival template isn't a section quota.
-function templateSections(messages, name) {
+function templateSections(messages, name, footerTag) {
     if (!name || !/^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u.test(name)) return 0;
     const tag = name.replaceAll('.', '\\.');
     const marker = new RegExp('<(/?)' + tag + '(?:\\s+[^<>\\n]{0,160})?>', 'giu');
     let body;
-    for (const text of presetTexts(messages)) {
+    for (const original of presetTexts(messages)) {
+        // The final instruction mentions the opening tag, but isn't another template.
+        const text = footerTag && original.includes('<composition_session>')
+            ? original.replace(compositionFooter(footerTag),'') : original;
         let start;
         for (const hit of text.matchAll(marker)) {
             if (body != null) return 0;
@@ -159,9 +183,46 @@ function templateSections(messages, name) {
     return 0;
 }
 
-export function withPresetMinimum(s, messages) {
-    if (!s.preserve || !s.words || !Array.isArray(messages)) return s;
-    const tags = s.tagMode === 'auto' ? tagCandidates(messages) : [s.tagName || defaults.tagName];
+function compositionFooter(name) {
+    return `<composition_session>
+  <preparation status="complete"/>
+  <document name="${name}" status="pending" scope="full"/>
+  <document name="narrative" status="awaiting_record"/>
+</composition_session>
+
+Continue directly with <${name}>.
+
+Treat every Phase and Step as an independent, full-length writing assignment. Develop each entry from its specific subject, examining relevant contextual evidence, underlying motivations, unresolved tensions and narrative implications wherever appropriate.
+
+Write each entry in substantial, fully developed paragraphs. Explore the subject beyond its most immediate interpretation, allowing complexity, uncertainty and alternative possibilities to emerge naturally.
+
+All prescribed minimum token requirements apply independently to the actual written content of each Step. Each minimum is a lower bound, never a target for compression.
+
+Complete the entire creative record at full depth before proceeding to the narrative.`;
+}
+
+export function compositionEnabled(s) {
+    return s.composition === true && s.preserve && s.mode !== 'off' && s.protection !== 'check';
+}
+
+function resolveFooter(messages, type, tags) {
+    if (['continue','quiet','impersonate'].includes(type)) return {footerTag:'',footerSkip:'非新回复'};
+    const name = tags.length===1 ? parseTagName(tags[0]) : '';
+    if (!name) return {footerTag:'',footerSkip:tags.length>1 ? '多个候选' : '未识别标签'};
+    for (const text of presetTexts(messages,true)) {
+        if (/<composition_session\b/i.test(text) && !text.includes(compositionFooter(name))) {
+            return {footerTag:'',footerSkip:'预设已有创作底部'};
+        }
+    }
+    return {footerTag:name,footerSkip:''};
+}
+
+export function withPresetMinimum(s, messages, type) {
+    const compose = compositionEnabled(s);
+    if (!s.preserve || (!s.words && !compose) || !Array.isArray(messages)) return s;
+    const tags = s.tagMode === 'auto' ? tagCandidates(messages,compose) : [s.tagName || defaults.tagName];
+    if (compose) s = {...s,...resolveFooter(messages,type,tags)};
+    if (!s.words) return s;
     const names = new Set(tags.map(t => t.toLowerCase()));
     let min = 0, max = Infinity;
     for (const body of presetTexts(messages)) {
@@ -173,7 +234,7 @@ export function withPresetMinimum(s, messages) {
     if (s.protection === 'full') {
         const words = min > max ? s.words : Math.max(min, s.words);
         const visibleTag = tags.length === 1 ? tags[0] : undefined;
-        const sections = !min && max === Infinity ? templateSections(messages, visibleTag) : 0;
+        const sections = !min && max === Infinity ? templateSections(messages, visibleTag, s.footerTag) : 0;
         return {...s, words, lengthConflict: min > max || words > max, visibleTag, sections};
     }
     // With contradictory rules, leave the preset intact and avoid adding a third number.
@@ -181,10 +242,10 @@ export function withPresetMinimum(s, messages) {
     return words === s.words ? s : {...s,words};
 }
 
-function instructionParts(s) {
+function baseInstructions(s) {
     if (s.mode === 'off') return [];
     const lines = [];
-    if (s.mode === 'direct') lines.push('直接从预设指定的第一个可见栏目开始创作，按原顺序完成所有栏目和正文。');
+    if (s.mode === 'direct' && !s.footerTag) lines.push('直接从预设指定的第一个可见栏目开始创作，按原顺序完成所有栏目和正文。');
     if (s.mode === 'soft' || s.mode === 'prompt') {
         lines.push('仅对模型后台、不写入回复的内部推理设置 ' + s.budget + ' tokens 的软目标。此目标不限制任何可见输出，包括预设要求的分析、记录和正文。');
     }
@@ -204,7 +265,8 @@ function instructionParts(s) {
             const spread = s.sections > 1 && s.words >= 50 * s.sections
                 ? '按既有的 ' + s.sections + ' 个分段安排篇幅，平均每段约 ' + Math.ceil(s.words / s.sections) + ' 字，可按内容轻重调剂。'
                 : '按各段内容分配篇幅，为后半部分留足空间。';
-            lines.push(spread + '每段围绕自己的主题写出本轮具体细节及其影响，例如角色能观察到的变化、动机或情节衔接。结尾各段同样展开，避免只列标题、复述前文或重复凑字。按原格式闭合标签。正文的精简要求只用于正文。');
+            const depth = s.footerTag ? '' : '每段围绕自己的主题写出本轮具体细节及其影响，例如角色能观察到的变化、动机或情节衔接。结尾各段同样展开，避免只列标题、复述前文或重复凑字。';
+            lines.push(spread + depth + '按原格式闭合标签。正文的精简要求只用于正文。');
             return [lines.slice(0,prefix).join('\n'), lines.slice(prefix).join('\n')];
         } else if (s.protection === 'strong') {
             lines.push('逐项写全预设指定的可见栏目，在相应分段展开具体情节依据、角色动机和前后衔接。各段分别遵循原定要求，避免合并、用摘要替代或重复凑字。每段标签完整闭合。');
@@ -213,23 +275,36 @@ function instructionParts(s) {
     return [lines.join('\n')];
 }
 
+function instructionParts(s) {
+    const parts = baseInstructions(s);
+    if (compositionEnabled(s) && s.footerTag && tagPattern.test(s.footerTag)) {
+        return [parts[0],parts[1],compositionFooter(s.footerTag)];
+    }
+    return parts;
+}
+
 export function instruction(s) {
     return instructionParts(s).filter(Boolean).join('\n');
 }
 
 export function inspectHints(messages, settings) {
-    const [head, tail] = instructionParts(settings);
+    const [head, tail, footer] = instructionParts(settings);
     const texts = [...presetTexts(messages)];
     const contains = hint => !!hint && texts.some(text => text.includes(hint));
     const controlSent = contains(head);
-    return {hint:head || tail, controlSent, sent:(!head || controlSent) && (!tail || contains(tail))};
+    const footerSent = !!footer && [...presetTexts(messages,true)].some(text=>text.includes(footer));
+    return {hint:head || tail || footer, controlSent, footerSent,
+        sent:(!head || controlSent) && (!tail || contains(tail)) && (!footer || footerSent)};
 }
 
-function addHints(original, head, tail) {
+function addHints(original, head, tail, footer) {
     const messages = original.slice();
-    const first = messages.findIndex(m => m?.role === 'system' && typeof m.content === 'string');
-    // Keep the existing control location. Only the visible section reminder
-    // can move, and only inside an existing instruction, never a chat turn.
+    const first = messages.findIndex(m => m?.role === 'system' && typeof m.content === 'string' && !/^example_(user|assistant)$/i.test(m.name));
+    if (footer && ![...presetTexts(messages,true)].some(text=>text.includes(footer))) {
+        tail = [tail,footer].filter(Boolean).join('\n\n');
+    }
+    // Keep controls at the front. Append the reminder and footer to the
+    // last eligible instruction without changing chat turns or examples.
     if (tail) {
         for (let i = messages.length - 1; i >= 0; i--) {
             const m = messages[i];
@@ -278,16 +353,29 @@ function conflicts(body) {
         obj && typeof obj === 'object' && keys.some(k => Object.hasOwn(obj, k)));
 }
 
+// Keep explicit budgets and other thinking controls intact. An existing
+// visibility preference alone is compatible with OpenRouter's effort field.
+function routerConflict({reasoning = {}, ...rest}) {
+    return !reasoning || typeof reasoning !== 'object' || Array.isArray(reasoning) ||
+        Object.keys(reasoning).some(k => k !== 'exclude' && !(k === 'effort' && reasoning.effort === 'low')) ||
+        'reasoning_effort' in rest || conflicts(rest);
+}
+
 // Classify only what ST is about to send. Never infer the upstream result.
 export function routeOf(d, s, yaml) {
     if (s.mode === 'prompt' || s.mode === 'preset') return 'prompt';
     if (d.chat_completion_source === 'vertexai') {
         return d.puppy_neon && d.puppy_neon_low && d.reasoning_effort === 'low' ? 'vertex' : 'skip';
     }
+    if (d.chat_completion_source === 'openrouter') return d.reasoning_effort === 'low' ? 'openrouter' : 'skip';
     try {
         const body = parseBody(d.custom_include_body, yaml);
         const keys = excluded(d, yaml);
         if (body.model && body.model !== d.model) return 'skip';
+        if (isOpenRouter(d)) {
+            return !keys.includes('reasoning') && !d.reasoning_effort && !routerConflict(body) &&
+                body.reasoning?.effort === 'low' ? 'openrouter' : 'skip';
+        }
         if (s.transport === 'google') {
             return !keys.includes('extra_body') && !d.reasoning_effort && !body.reasoning_effort &&
                 body.extra_body?.google?.thinking_config?.thinking_level === 'low' ? 'google' : 'skip';
@@ -302,7 +390,9 @@ export function prepare(d, s, yaml, effective) {
     const notes = [];
     const low = s.mode !== 'prompt' && s.mode !== 'preset';
     const vertex = d.chat_completion_source === 'vertexai';
-    const usage = s.usage && d.stream && !vertex;
+    const router = isOpenRouter(d);
+    const usage = s.usage && d.stream && !vertex && !router;
+    if (router) notes.push('OpenRouter');
     if (vertex) {
         // Keep the v1.3 marker names for servers with the original Neon patch.
         patch.puppy_neon = true;
@@ -312,6 +402,13 @@ export function prepare(d, s, yaml, effective) {
             patch.reasoning_effort = 'low';
             notes.push('请求 LOW · 需后端支持');
         }
+    } else if (d.chat_completion_source === 'openrouter') {
+        // ST maps this field to reasoning.effort and include_reasoning to
+        // reasoning.exclude. Leave the latter and provider routing to ST.
+        if (low) {
+            patch.reasoning_effort = 'low';
+            notes.push('已设置 low');
+        }
     } else if (low || usage) {
         try {
             const body = parseBody(d.custom_include_body, yaml);
@@ -319,7 +416,15 @@ export function prepare(d, s, yaml, effective) {
             const keys = excluded(d, yaml);
             let injected = false;
             if (low) {
-                if (conflicts(body)) notes.push('已有思考配置，跳过注入');
+                if (router) {
+                    if (keys.includes('reasoning')) notes.push('排除列表阻止了 OpenRouter 参数');
+                    else if (routerConflict(body)) notes.push('已有思考配置，跳过注入');
+                    else {
+                        body.reasoning = {...body.reasoning, effort:'low'};
+                        injected = true;
+                        notes.push('已设置 low');
+                    }
+                } else if (conflicts(body)) notes.push('已有思考配置，跳过注入');
                 else if (s.transport === 'google') {
                     const extra = body.extra_body ?? {};
                     const google = extra.google ?? {};
@@ -348,15 +453,18 @@ export function prepare(d, s, yaml, effective) {
             if (injected || (usage && body.stream_options?.include_usage)) {
                 patch.custom_include_body = yaml.stringify(body);
                 // Only remove the competing ST field on the outbound copy after serialization succeeds.
-                if (injected && s.transport === 'google') delete d.reasoning_effort;
+                if (injected && (router || s.transport === 'google')) delete d.reasoning_effort;
             }
         } catch {
             return '自定义请求体解析失败，保留原请求';
         }
     }
-    const [head,tail] = instructionParts(effective ?? withPresetMinimum(s, d.messages));
-    if ((head || tail) && Array.isArray(d.messages)) {
-        patch.messages = addHints(d.messages,head,tail);
+    const plan = effective ?? withPresetMinimum(s, d.messages, d.type);
+    const [head,tail,footer] = instructionParts(plan);
+    if (plan.footerSkip) notes.push('已跳过思维链锁（'+plan.footerSkip+'）');
+    if ((head || tail || footer) && Array.isArray(d.messages)) {
+        patch.messages = addHints(d.messages,head,tail,footer);
+        if (footer) notes.push('内置思维链锁 <'+plan.footerTag+'>');
         if (s.mode === 'direct') notes.push('直接创作');
         if (['soft','prompt'].includes(s.mode)) notes.push('软目标 ' + s.budget);
         if (s.preserve && s.protection !== 'check') notes.push(s.protection === 'full' ? '完整保护' : s.protection === 'strong' ? '加强保护' : '标准保护');
@@ -408,7 +516,9 @@ function measureFragment(r, text) {
 
 function collectFragments(r, msg, parts, elapsed) {
     const plain = [msg?.reasoning_content, msg?.reasoning, msg?.thinking].find(x => typeof x === 'string' && x);
-    const details = Array.isArray(msg?.reasoning_details) ? msg.reasoning_details : [];
+    const details = Array.isArray(msg?.reasoning_details) ? msg.reasoning_details.filter(d =>
+        (d?.type === 'reasoning.text' && typeof d.text === 'string' && d.text) ||
+        (d?.type === 'reasoning.summary' && typeof d.summary === 'string' && d.summary)) : [];
     const thoughts = parts.filter(p => p?.thought === true && p.text);
     if (!plain && !details.length && !thoughts.length) return;
     if (r.stream) {
@@ -668,7 +778,7 @@ export function compare(r, done) {
         if (r.statsLost) return '未读取到思考用量';
         if (r.failure || r.error) return '统计不可用';
         if (r.total != null || r.candidates != null) return '未返回思考分项';
-        return r.stream && !r.vertex && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
+        return r.stream && !r.vertex && !r.openrouter && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
     }
     if (!done) return '接口已回传用量';
     if (r.resumeState || r.failure || r.error || r.statsLost || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';

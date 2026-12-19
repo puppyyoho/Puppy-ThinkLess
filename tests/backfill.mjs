@@ -15,6 +15,15 @@ const user = (n,mes='private')=>({send_date:origin+n*minute,is_user:true,mes});
 const bot = {send_date:origin+3*minute,is_user:false,mes:'<tag>abc</tag>你好！',swipes:['not counted'],
     gen_started:origin+minute,gen_finished:origin+3*minute,extra:{usage:{completion_tokens:100,completion_tokens_details:{reasoning_tokens:0}}}};
 const log = [{chat_metadata:{}},{is_user:false,mes:'hi',send_date:origin-1000},user(0),bot,user(8),user(90),user(1440),user(2880)];
+// After live tracking starts, sync must not fill time spent away, even
+// inside a generation or when a large reply triggers a reading estimate.
+for (const offset of [0,2,5,9]) {
+    const split = collector(id,origin+20*minute,{liveSince:origin+offset*minute,reading:100});
+    split.addFile([user(0),{...bot,mes:'字'.repeat(1200)},user(8)]);
+    const [r] = split.finish().rows;
+    assert.equal(r.ms,offset*minute);
+    assert.deepEqual([r.sent,r.replies,r.chars,r.tokens,r.genMs],[2,1,1200,100,2*minute]);
+}
 const data = collector(id,origin+3*86400000);
 data.addFile(log);
 data.addFile([...log.slice(0,4),user(9),user(4320),{is_user:false,mes:'bad date'},{is_user:true,is_system:true,mes:'skip'}]);

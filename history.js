@@ -1,9 +1,9 @@
-import { fingerprint } from './profiles.js?v=2.6.0';
-import { showAdvice } from './advice.js?v=2.6.0';
-import { phase, fragmentEstimate } from './core.js?v=2.6.0';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.6.0';
+import { fingerprint } from './profiles.js?v=2.7.0';
+import { showAdvice } from './advice.js?v=2.7.0';
+import { phase, fragmentEstimate } from './core.js?v=2.7.0';
+import { channelName, renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.7.0';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.6.0';
+import { copyDiagnosis, summarize } from './reports.js?v=2.7.0';
 
 const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
@@ -14,11 +14,11 @@ export function snapshot(r, duration) {
     return {
         profileId:r.profileId, channelId:r.channelId,
         tagId:r.protect ? fingerprint(r.tagMode==='manual' ? r.tagName : 'auto:'+JSON.stringify(r.tagOptions || [])) : undefined,
-        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
+        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openrouter: !!r.openrouter, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
-        outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent,
+        outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent, composition:!!r.composition,
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
         protect: !!r.protect, malformed: !!r.malformed, ambiguous: !!r.ambiguous, stream: !!r.stream, route: r.route,
@@ -101,7 +101,7 @@ export function historyPanel(root, onDelete, profile) {
             const line = document.createElement('div');
             line.className = 'line';
             const title = document.createElement('b');
-            title.textContent = time + (row.vertex ? ' · Vertex' : ' · OpenAI 兼容');
+            title.textContent = time + ' · ' + channelName(row);
             const remove = document.createElement('button');
             remove.textContent = '删除';
             remove.setAttribute('aria-label','删除 ' + time + ' 的记录');
@@ -122,6 +122,7 @@ export function historyPanel(root, onDelete, profile) {
             if (row.family) parts.push(row.family);
             if (row.route) parts.push(routes[row.route]);
             if (row.protect && row.protection) parts.push(protectionNames[row.protection]);
+            if (row.composition) parts.push('内置思维链锁');
             if (row.hintMissing) parts.push('提示词未确认');
             if (row.first == null && row.localAt != null) parts.push('酒馆出字约 ' + sec(row.localAt));
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');

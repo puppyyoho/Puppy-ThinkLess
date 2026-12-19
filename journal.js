@@ -84,7 +84,13 @@ export function timingPrefs(namespace) {
     for (const k of Object.keys(value)) {
         if (Number.isInteger(saved?.[k]) && saved[k] >= (k==='reading'?0:1) && saved[k] <= (k==='reading'?3000:60)) value[k] = saved[k];
     }
-    return {value, save(){ localStorage.setItem(key,JSON.stringify(value)); }};
+    value.mode = saved?.mode === 'active' ? 'active' : 'stay';
+    if (Number.isSafeInteger(saved?.liveSince) && saved.liveSince > 0) value.liveSince = saved.liveSince;
+    function save(next = value) {
+        localStorage.setItem(key,JSON.stringify(next));
+        Object.assign(value,next);
+    }
+    return {key,value,save};
 }
 
 export function combine(target, row) {

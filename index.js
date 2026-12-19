@@ -1,16 +1,16 @@
 import { yaml } from '/lib.js';
-import { defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, tagCandidates, countPreset, countOutput } from './core.js?v=2.6.0';
-import { mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.6.0';
-import { displayName, mountFloating } from './floating.js?v=2.6.0';
+import { isOpenRouter, defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.7.0';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.7.0';
+import { displayName, mountFloating } from './floating.js?v=2.7.0';
 
-import { snapshot, historyPanel } from './history.js?v=2.6.0';
-import { stallGuard, trackOutput } from './resume.js?v=2.6.0';
+import { snapshot, historyPanel } from './history.js?v=2.7.0';
+import { stallGuard, trackOutput } from './resume.js?v=2.7.0';
 
-import { createMemory, profileFor, connectionFor } from './profiles.js?v=2.6.0';
-import { copyDiagnosis } from './reports.js?v=2.6.0';
+import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.7.0';
+import { copyDiagnosis } from './reports.js?v=2.7.0';
 
-import { trackActivity } from './activity.js?v=2.6.0';
-import { mountJournal } from './journal-view.js?v=2.6.0';
+import { trackActivity } from './activity.js?v=2.7.0';
+import { mountJournal } from './journal-view.js?v=2.7.0';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -24,6 +24,7 @@ const saved = upgrade || stable || {
 const base = ctx.extensionSettings[key] = normalize(saved);
 // Before 2.1, LOW alone never appended a prompt, even with counting enabled.
 if (saved.mode === 'low' && saved.protection == null) base.protection = 'check';
+const tagLibrary = savedTags(base);
 const memory = createMemory(base);
 const s = memory.view;
 memory.select(profileFor(ctx));
@@ -53,7 +54,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.6.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.7.0', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -80,7 +81,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.6.0
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.7.0
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -111,6 +112,8 @@ panel.innerHTML = `
     <button type="button" data-page="protection">保护强度<span></span>${chevron}</button>
     <button type="button" data-page="tagMode">标签识别<span></span>${chevron}</button>
     <small data-protect-note></small>
+    <label class="switch pt-composition">使用内置思维链锁<input type="checkbox" role="switch" data-k="composition" aria-describedby="pt-footer-note"></label>
+    <small id="pt-footer-note"></small>
    </div>
   </div>
   <section class="log" aria-label="原生思考统计">
@@ -187,7 +190,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / Vertex AI · v2.6.0</small>
+   <small>OpenAI 兼容 / OpenRouter / Vertex AI · v2.7.0</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -216,14 +219,18 @@ panel.innerHTML = `
    <div class="manual-tag">
     <label for="pt-tag">手动指定</label>
     <div class="line">
-     <input id="pt-tag" maxlength="50" placeholder="例：story-record" autocomplete="off" spellcheck="false" aria-describedby="pt-tag-help">
-     <button type="button" data-use-tag>使用</button>
+     <input id="pt-tag" placeholder="例：story-record" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="pt-tag-help">
+     <button type="button" data-use-tag>保存并使用</button>
     </div>
-    <small id="pt-tag-help">填写标签名，或直接粘贴开始标签。</small>
+    <small id="pt-tag-help" role="status">填写标签名，或直接粘贴开始标签。</small>
+   </div>
+   <div data-saved-tags hidden>
+    <h3>已保存标签</h3>
+    <div data-tag-list></div>
    </div>
    <h3>本次候选</h3>
    <div data-candidates></div>
-   <small>点选候选即手动指定，从下一次生成起生效。可在独立配置中分别记住标签。</small>
+   <small>点选候选即可保存并使用。切换从下一次生成生效。</small>
   </div>
  </section>
  <section data-journal hidden aria-label="统计报告">
@@ -257,7 +264,7 @@ copy.onclick = () => {
     const cfg = context().chatCompletionSettings ?? {};
     const profile = profileFor(context());
     copyDiagnosis(copy, {
-        idle:true, family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
+        idle:true, openrouter:isOpenRouter(cfg), family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
         mode:s.mode, monitor:s.monitor, transport:s.transport, protect:s.preserve, protection:s.protection,
     });
 };
@@ -271,6 +278,12 @@ function showTag() {
     const el = $p('[data-page=tagMode] span');
     const text = s.tagMode === 'manual' ? '手动 · ' + s.tagName : '自动 · ' + (recognized || tagStatus);
     if (el.textContent !== text) el.textContent = el.title = text;
+    const check = s.protection === 'check';
+    $p('[data-k=composition]').disabled = check;
+    $p('#pt-footer-note').textContent = check ? '仅统计时暂停使用思维链锁。'
+        : !s.composition ? ''
+        : s.tagMode === 'manual' ? '从 <'+s.tagName+'> 开始，逐项写完再进入正文。'
+        : '跟随本轮预设。没有唯一标签时跳过，可在「标签识别」里手动指定。';
 }
 const independent = $p('[data-independent]');
 const forget = $p('[data-forget]');
@@ -278,7 +291,7 @@ function showProfile() {
     const p = memory.current;
     independent.checked = !!base.independent;
     $p('[data-profile]').hidden = !independent.checked;
-    $p('[data-profile-name]').textContent = p ? p.preset + (p.vertex ? ' · Vertex AI' : ' · OpenAI 兼容') + '\n' + p.model : '当前使用通用配置';
+    $p('[data-profile-name]').textContent = p ? p.preset + ' · ' + channelName(p) + '\n' + p.model : '当前使用通用配置';
     $p('[data-profile-note]').textContent = p
         ? (memory.saved ? '已独立保存。' : '更改后按预设、模型和渠道保存。') + '自动续写、统计开关和额外模型 ID 共用。'
         : '选择聊天补全预设和模型后，可分别记住设置。';
@@ -287,18 +300,21 @@ function showProfile() {
 function sync() {
     showProfile();
     showTag();
-    const vertex = SillyTavern.getContext().chatCompletionSettings?.chat_completion_source === 'vertexai';
+    const cfg = context().chatCompletionSettings;
+    const vertex = cfg?.chat_completion_source === 'vertexai';
+    const router = isOpenRouter(cfg);
     const budget = ['soft','prompt'].includes(s.mode);
     $p('[data-page=mode] span').textContent = modes.find(([k])=>k===s.mode)[1];
     const route = $p('[data-page=transport]');
     route.hidden = ['off','prompt','preset'].includes(s.mode);
-    route.disabled = vertex;
-    route.querySelector('span').textContent = vertex ? 'Vertex 原生' : routes[s.transport];
+    route.disabled = vertex || router;
+    route.querySelector('span').textContent = vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
     $p('[data-route-note]').textContent = [
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
         s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
         : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
         : s.mode === 'off' ? '' : vertex ? '使用 Vertex 原生通道，旧版后端需要配套补丁。'
+        : router ? '请求 LOW，推理摘要沿用酒馆设置。'
         : s.transport === 'google' ? '需中转支持 extra_body。关闭推理摘要，仍会有原生思考。' : '',
     ].filter(Boolean).join(' ');
     $p('[data-soft]').hidden = s.mode === 'off';
@@ -310,7 +326,7 @@ function sync() {
         : s.words === 0 ? '仅保留预设原有篇幅，不追加字数。'
         : s.protection === 'full' ? '预设要求更多字数时，采用更高的目标。' : '按预设调整本轮目标，同名分段合计字数。';
     $p('[data-zero]').hidden = s.budget !== 0;
-    $p('[data-option]').hidden = !s.monitor || s.mode === 'off' || SillyTavern.getContext().chatCompletionSettings?.chat_completion_source === 'vertexai';
+    $p('[data-option]').hidden = !s.monitor || s.mode === 'off' || vertex || router;
     $p('.resume').hidden = !s.monitor || s.mode === 'off';
     $p('[data-resume-note]').hidden = !s.resume || !s.monitor || s.mode === 'off';
     for (const field of panel.querySelectorAll('[data-k]')) {
@@ -376,7 +392,16 @@ function returnToMain() {
     opener?.focus({preventScroll:true});
 }
 $p('[data-return]').onclick = returnToMain;
-function chooseTag(tag) {
+function chooseTag(tag, close = true) {
+    if (tag !== null) {
+        tag = tagLibrary.add(tag);
+        if (!tag) {
+            $p('#pt-tag-help').textContent = '请输入有效标签名，最多 48 字，不含空格或属性。';
+            tagInput.setAttribute('aria-invalid','true');
+            tagInput.focus();
+            return;
+        }
+    }
     s.tagMode = tag ? 'manual' : 'auto';
     if (tag) s.tagName = tag;
     recognized = '';
@@ -386,31 +411,76 @@ function chooseTag(tag) {
     showProfile();
     showTag();
     ctx.saveSettingsDebounced();
-    returnToMain();
+    if (close) returnToMain();
+}
+const isActiveTag = name => s.tagMode === 'manual' && s.tagName.toLowerCase() === name.toLowerCase();
+function renderSavedTags() {
+    const list = $p('[data-tag-list]');
+    list.replaceChildren();
+    $p('[data-saved-tags]').hidden = !tagLibrary.items.length;
+    for (const name of tagLibrary.items) {
+        const row = document.createElement('div');
+        const use = document.createElement('button');
+        const remove = document.createElement('button');
+        use.type = remove.type = 'button';
+        use.textContent = name;
+        use.setAttribute('aria-pressed',String(isActiveTag(name)));
+        use.onclick = () => chooseTag(name);
+        remove.setAttribute('aria-label','删除标签 '+name);
+        remove.title = '删除标签';
+        remove.innerHTML = icon('<path d="M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/>',16);
+        remove.onclick = () => {
+            const confirm = document.createElement('button');
+            const cancel = document.createElement('button');
+            confirm.type = cancel.type = 'button';
+            confirm.textContent = isActiveTag(name) ? '删除并切回自动' : '确认删除';
+            confirm.className = 'tag-delete';
+            cancel.textContent = '取消';
+            cancel.onclick = () => { row.replaceChildren(use,remove); remove.focus(); };
+            confirm.onclick = () => {
+                tagLibrary.remove(name);
+                if (isActiveTag(name)) chooseTag(null,false);
+                else ctx.saveSettingsDebounced();
+                refreshTags();
+            };
+            const label = document.createElement('span');
+            label.textContent = name;
+            row.replaceChildren(label,confirm,cancel);
+            cancel.focus({preventScroll:true});
+        };
+        row.append(use,remove);
+        list.append(row);
+    }
 }
 function renderCandidates() {
     const list = $p('[data-candidates]');
     list.replaceChildren();
-    if (!options.length) list.textContent = '暂无候选，生成一条后再查看。';
-    for (const option of options) {
+    const candidates = options.filter(name=>!tagLibrary.has(name));
+    if (!candidates.length) list.textContent = options.length ? '本次候选均已保存。' : '暂无候选，生成一条后再查看。';
+    for (const option of candidates) {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.textContent = option;
-        btn.setAttribute('aria-pressed', String(s.tagMode === 'manual' && s.tagName.toLowerCase() === option.toLowerCase()));
+        btn.setAttribute('aria-pressed', String(isActiveTag(option)));
         btn.onclick = () => chooseTag(option);
         list.append(btn);
     }
 }
 const tagInput = $p('#pt-tag');
-$p('[data-use-tag]').onclick = () => {
-    const tag = tagInput.value.trim().replace(/^<([^<>]+)>$/, '$1').trim();
-    if (!tag || normalize({tagName:tag}).tagName !== tag) {
-        $p('#pt-tag-help').textContent = '请输入有效标签名，最多 48 字，不含空格或属性。';
-        tagInput.focus();
-        return;
-    }
-    chooseTag(tag);
+const tagHelp = $p('#pt-tag-help').textContent;
+tagInput.oninput = () => {
+    tagInput.removeAttribute('aria-invalid');
+    $p('#pt-tag-help').textContent = tagHelp;
 };
+$p('[data-use-tag]').onclick = () => chooseTag(tagInput.value);
+function refreshTags() {
+    const manual = s.tagMode === 'manual';
+    tagInput.value = manual && !tagLibrary.has(s.tagName) ? s.tagName : '';
+    tagInput.oninput();
+    $p('[data-choice=auto]')?.setAttribute('aria-pressed', String(!manual));
+    renderSavedTags();
+    renderCandidates();
+}
 tagInput.addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); $p('[data-use-tag]').click(); }
 });
@@ -425,12 +495,7 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
         : {mode:modes,transport:transports,protection:protections}[field];
     $p('#pt-page-name').textContent = {appearance:'外观',tagMode:'标签识别',mode:'思考控制',transport:'参数注入方式',protection:'保护强度'}[field];
     $p('[data-tag-settings]').hidden = !tags;
-    if (tags) {
-        tagInput.value = s.tagMode === 'manual' ? s.tagName : recognized || (options.length === 1 ? options[0] : '');
-        $p('#pt-tag-help').textContent = '填写标签名，或直接粘贴开始标签。';
-        $p('.manual-tag').classList.toggle('selected', s.tagMode === 'manual');
-        renderCandidates();
-    }
+    if (tags) refreshTags();
     const list = $p('[data-choices]');
     list.replaceChildren();
     for (const [value,name,description] of entries) {
@@ -465,7 +530,7 @@ function refreshProfile(force = false) {
     tagStatus = '待识别';
     sync();
     if (!active && (base.independent || force)) reset();
-    if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
+    if (!picker.hidden && !$p('[data-tag-settings]').hidden) refreshTags();
 }
 independent.onchange = () => {
     memory.toggle(independent.checked);
@@ -484,7 +549,7 @@ for (const event of ['CHATCOMPLETION_SOURCE_CHANGED','CHATCOMPLETION_MODEL_CHANG
     if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => { refreshProfile(); sync(); });
 }
 document.addEventListener('change', event => {
-    if (['custom_model_id','custom_api_url_text','vertexai_region','model_vertexai_select'].includes(event.target.id)) refreshProfile();
+    if (['custom_model_id','custom_api_url_text','vertexai_region','model_vertexai_select','model_openrouter_select'].includes(event.target.id)) refreshProfile();
 });
 for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']) {
     if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => {
@@ -510,7 +575,7 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     }
     sync();
     reset();
-    options = tagCandidates(data.messages);
+    options = tagCandidates(data.messages,compositionEnabled(config));
     recognized = '';
     tagStatus = options.length > 1 ? options.length + ' 个候选' : options.length ? '待确认 ' + options[0] : '待识别';
     showTag();
@@ -637,14 +702,15 @@ window.fetch = function(input, init) {
                 const s = base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view;
                 const background = hasForeground() && (init.signal !== foregroundSignal || d.type === 'quiet');
                 if (s.mode !== 'off' && matches(d, s) && !background) {
-                    const effective = withPresetMinimum(s,d.messages);
-                    const {hint, sent, controlSent} = inspectHints(d.messages,effective);
+                    const effective = withPresetMinimum(s,d.messages,d.type);
+                    const {hint, sent, controlSent,footerSent} = inspectHints(d.messages,effective);
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         profileId:profile?.id, channelId:profile?.channelId,
-                        mode: s.mode, family: modelFamily(d.model), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
+                        mode: s.mode, family: modelFamily(d.model), openrouter:isOpenRouter(d), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
                         outputChars: 0, hintSent:!!(hint && sent), outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
-                        tagMode:s.tagMode, tagOptions:tagCandidates(d.messages),
+                        tagMode:s.tagMode, tagOptions:tagCandidates(d.messages,compositionEnabled(s)),
+                        composition:footerSent,
                         protection:s.protection, words: s.preserve ? effective.words : 0,
                         target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
                     routeLabel = routes[r.route];
@@ -672,7 +738,8 @@ window.fetch = function(input, init) {
     const modeName = modes.find(([k])=>k===r.mode)?.[1];
     $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
         + ' · ' + routeLabel + (r.stream ? ' · 流式' : ' · 非流式')
-        + (r.protect ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '');
+        + (r.protect ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '')
+        + (r.composition ? ' · 内置思维链锁' : '');
     const start = performance.now();
     const elapsed = () => (performance.now() - start) / 1000;
     let finishDisplay;
