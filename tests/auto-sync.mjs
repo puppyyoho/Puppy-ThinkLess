@@ -90,4 +90,12 @@ reads=[];
 await run(group);await run(group);
 assert.deepEqual(reads,['group-file']);
 assert.equal(writes.at(-1)[0].id,group.id);
+reads=[];
+await syncPerson(ctx,person,new AbortController().signal,index,async rows=>{
+    writes.push(rows);
+    return rows;
+},()=>{},tomorrow,{liveSince:yesterday+30000});
+assert.deepEqual(reads,[]);
+assert.equal(writes.at(-1)[0].ms,30000);
+assert.equal(writes.at(-1)[0].chars,5);
 console.log('PASS: per-file checkpoint, partial failure, metadata changes, group sync, privacy, midnight and shared branches');

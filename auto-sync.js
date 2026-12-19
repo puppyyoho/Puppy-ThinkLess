@@ -1,5 +1,5 @@
-import { collector, fileFacts, readArchive, sources } from './backfill.js?v=2.6.0-beta.1';
-import { identity, owner, dayKey } from './journal.js?v=2.6.0-beta.1';
+import { collector, fileFacts, readArchive, sources } from './backfill.js?v=2.7.0';
+import { identity, owner, dayKey } from './journal.js?v=2.7.0';
 
 // This separate index is local to one browser. It never enters backups or ST settings.
 function openIndex(name) {
@@ -63,7 +63,7 @@ export async function syncPerson(ctx,person,signal,index,save,progress,now = new
     const marker = person.id+':complete';
     const prev = await index.get(marker);
     signal.throwIfAborted();
-    const digest = identity(false,JSON.stringify([clock.gap,clock.reading,files.map(f=>[f.key,f.stamp])]));
+    const digest = identity(false,JSON.stringify([clock.gap,clock.reading,clock.liveSince,files.map(f=>[f.key,f.stamp])]));
     const cutoff = +now+1;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     // Rebuild beta.3's midnight-only summaries from existing checkpoints once.
@@ -96,7 +96,8 @@ export async function syncPerson(ctx,person,signal,index,save,progress,now = new
         for (const p of record.points) {
             if (!p) continue;
             if (p[0] >= cutoff) next = Math.min(next,p[0]);
-            if (clock.reading && p[3]>=500 && Math.max(p[0],p[5])+600000>cutoff) next=Math.min(next,cutoff);
+            if (clock.reading && (!clock.liveSince || cutoff < clock.liveSince) &&
+                p[3]>=500 && Math.max(p[0],p[5])+600000>cutoff) next=Math.min(next,cutoff);
             if (p[5] >= cutoff) next = Math.min(next,p[5]);
         }
         gather.addFacts(record);

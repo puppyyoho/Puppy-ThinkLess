@@ -1,11 +1,11 @@
-import { fingerprint } from './profiles.js?v=2.6.0-beta.1';
-import { showAdvice } from './advice.js?v=2.6.0-beta.1';
-import { phase, fragmentEstimate } from './core.js?v=2.6.0-beta.1';
-import { renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.6.0-beta.1';
+import { fingerprint } from './profiles.js?v=2.7.0';
+import { showAdvice } from './advice.js?v=2.7.0';
+import { phase, fragmentEstimate } from './core.js?v=2.7.0';
+import { channelName, renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.7.0';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.6.0-beta.1';
+import { copyDiagnosis, summarize } from './reports.js?v=2.7.0';
 
-const key = 'puppyThinkLess.beta.stats.v24';
+const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
 const sec = n => n == null ? '—' : n.toFixed(1) + 's';
 
@@ -14,16 +14,35 @@ export function snapshot(r, duration) {
     return {
         profileId:r.profileId, channelId:r.channelId,
         tagId:r.protect ? fingerprint(r.tagMode==='manual' ? r.tagName : 'auto:'+JSON.stringify(r.tagOptions || [])) : undefined,
-        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, status: phase(r, true),
+        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openrouter: !!r.openrouter, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
-        outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent,
+        outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent, composition:!!r.composition,
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
         protect: !!r.protect, malformed: !!r.malformed, ambiguous: !!r.ambiguous, stream: !!r.stream, route: r.route,
         headersAt:r.headersAt, packetAt:r.packetAt, displayAt:r.displayAt,
     };
+}
+
+function priorHistory() {
+    function read(name) {
+        try { return JSON.parse(localStorage.getItem(name)); } catch { return null; }
+    }
+    const beta = read('puppyThinkLess.beta.stats.v24');
+    const stable = read('puppyThinkLess.stats.v1');
+    const byId = new Map();
+    const fields = Object.keys(snapshot({},0));
+    for (const source of [stable,beta?.rows]) {
+        if (!Array.isArray(source)) continue;
+        for (const row of source) {
+            if (typeof row?.id !== 'string' || !Number.isFinite(row.duration)) continue;
+            byId.set(row.id,Object.fromEntries(fields.filter(k=>Object.hasOwn(row,k)).map(k=>[k,row[k]])));
+        }
+    }
+    const rows = [...byId.values()].sort((a,b)=>b.at-a.at);
+    return {rows:rows.slice(0,limit),previous:summarize(rows.slice(limit),beta?.previous || {})};
 }
 
 export function historyPanel(root, onDelete, profile) {
@@ -42,7 +61,8 @@ export function historyPanel(root, onDelete, profile) {
     function read() {
         if (!persistent) return cache;
         try {
-            const stored = JSON.parse(localStorage.getItem(key) || '{}');
+            const raw = localStorage.getItem(key);
+            const stored = raw === null ? priorHistory() : JSON.parse(raw);
             previous = stored.previous || {};
             const saved = stored.rows || [];
             if (Array.isArray(saved)) cache = saved.filter(x => x && typeof x.id === 'string' && Number.isFinite(x.duration)).slice(0, limit);
@@ -81,7 +101,7 @@ export function historyPanel(root, onDelete, profile) {
             const line = document.createElement('div');
             line.className = 'line';
             const title = document.createElement('b');
-            title.textContent = time + (row.vertex ? ' · Vertex' : ' · OpenAI 兼容');
+            title.textContent = time + ' · ' + channelName(row);
             const remove = document.createElement('button');
             remove.textContent = '删除';
             remove.setAttribute('aria-label','删除 ' + time + ' 的记录');
@@ -102,6 +122,7 @@ export function historyPanel(root, onDelete, profile) {
             if (row.family) parts.push(row.family);
             if (row.route) parts.push(routes[row.route]);
             if (row.protect && row.protection) parts.push(protectionNames[row.protection]);
+            if (row.composition) parts.push('内置思维链锁');
             if (row.hintMissing) parts.push('提示词未确认');
             if (row.first == null && row.localAt != null) parts.push('酒馆出字约 ' + sec(row.localAt));
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
@@ -127,8 +148,8 @@ export function historyPanel(root, onDelete, profile) {
         cache = rows.slice(0, limit);
         previous = clearAll ? {} : summarize(rows.slice(limit),previous);
         try {
-            if (cache.length || Object.values(previous).some(day => day.count)) localStorage.setItem(key, JSON.stringify({rows:cache,previous}));
-            else localStorage.removeItem(key);
+            // An empty release history must not import older rows again on reload.
+            localStorage.setItem(key, JSON.stringify({rows:cache,previous}));
         } catch { persistent = false; }
         render();
     }

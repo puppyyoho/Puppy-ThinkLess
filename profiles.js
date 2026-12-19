@@ -1,8 +1,33 @@
-import { normalize } from './core.js?v=2.6.0-beta.1';
+import { isOpenRouter, normalize, parseTagName } from './core.js?v=2.7.0';
 
 // Auto-continue, monitoring and custom model matching are always global.
-const fields = ['mode','transport','budget','preserve','words','protection','tagMode','tagName','usage'];
+const fields = ['mode','transport','budget','preserve','words','protection','tagMode','tagName','composition','usage'];
 const pick = settings => Object.fromEntries(fields.map(k => [k, settings[k]]));
+
+// Only the selection belongs to a profile. Seed the shared list once on upgrade.
+export function savedTags(base) {
+    const previous = Array.isArray(base.savedTags) ? base.savedTags :
+        [base,...Object.values(base.profiles || {})].filter(p=>p?.tagMode==='manual').map(p=>p.tagName);
+    const items = base.savedTags = [];
+    const index = name => items.findIndex(t=>t.toLowerCase()===name.toLowerCase());
+    function add(value) {
+        const name = parseTagName(value);
+        if (!name) return '';
+        const i = index(name);
+        if (i >= 0) return items[i];
+        items.push(name);
+        return name;
+    }
+    for (const value of previous) add(value);
+    return {
+        items, add,
+        has: name => index(name)>=0,
+        remove(name) {
+            const i = index(name);
+            if (i >= 0) items.splice(i,1);
+        },
+    };
+}
 
 // Stable local lookup key. Never use the raw URL, query, credentials or preset as a storage key.
 export function fingerprint(text) {
@@ -23,24 +48,26 @@ export function connectionFor(ctx, request) {
     const cfg = ctx.chatCompletionSettings ?? {};
     const source = request?.chat_completion_source ?? cfg.chat_completion_source;
     const preset = cfg.preset_settings_openai;
-    if (!['custom','vertexai'].includes(source)) return;
+    if (!['custom','vertexai','openrouter'].includes(source)) return;
     const vertex = source === 'vertexai';
-    const model = (request?.model ?? (vertex ? cfg.vertexai_model : cfg.custom_model) ?? ctx.getChatCompletionModel?.() ?? '').trim();
+    const nativeRouter = source === 'openrouter';
+    const address = request?.custom_url ?? cfg.custom_url;
+    const openrouter = isOpenRouter({chat_completion_source:source, custom_url:address});
+    const selected = vertex ? cfg.vertexai_model : nativeRouter ? cfg.openrouter_model : cfg.custom_model;
+    const model = (request?.model ?? selected ?? ctx.getChatCompletionModel?.() ?? '').trim();
+    if (nativeRouter && model === 'OR_Website') return;
     if (!model) return;
     let channel = '';
     if (vertex) channel = request?.vertexai_region ?? cfg.vertexai_region ?? '';
-    else {
-        const address = request?.custom_url ?? cfg.custom_url;
-        if (address) {
-            try {
-                const url = new URL(address);
-                channel = url.origin + url.pathname.replace(/\/+$/, '');
-            } catch { return; }
-        }
+    else if (!nativeRouter && address) {
+        try {
+            const url = new URL(address);
+            channel = url.origin + url.pathname.replace(/\/+$/, '');
+        } catch { return; }
     }
     const channelId = fingerprint(JSON.stringify([source,channel]));
-    if (!preset) return {channelId,vertex};
-    return {channelId,id:fingerprint(JSON.stringify([preset,source,model,channel])),preset,model,vertex};
+    if (!preset) return {channelId,vertex,openrouter};
+    return {channelId,id:fingerprint(JSON.stringify([preset,source,model,channel])),preset,model,vertex,openrouter};
 }
 
 export function createMemory(base) {

@@ -1,5 +1,5 @@
-import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.6.0-beta.1';
-import { countOutput } from './core.js?v=2.6.0-beta.1';
+import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.7.0';
+import { countOutput } from './core.js?v=2.7.0';
 
 export function timestamp(value) {
     if (typeof value !== 'string' && typeof value !== 'number') return NaN;
@@ -75,7 +75,7 @@ export function fileFacts() {
     return {add, result:()=>({points,invalid})};
 }
 
-export function collector(id, cutoff, {gap:minutes=15,reading=0}={}) {
+export function collector(id, cutoff, {gap:minutes=15,reading=0,liveSince=cutoff}={}) {
     const gap = minutes*60000;
     const days = new Map(), seen = new Set(), spans = [];
     let invalid = 0, duplicates = 0;
@@ -123,7 +123,7 @@ export function collector(id, cutoff, {gap:minutes=15,reading=0}={}) {
             else merged.push(pair);
         }
         for (const [from,to] of merged) {
-            for (const row of intervals(id,from,to,from)) {
+            for (const row of intervals(id,from,Math.min(to,liveSince),from)) {
                 row.past = row.live;
                 delete row.live;
                 combine(entry(row.day),row);

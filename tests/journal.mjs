@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { blank, combine, dayKey, identity, intervals, owner, period, stats, validateBackup } from '../journal.js';
+import { blank, combine, dayKey, identity, intervals, owner, period, stats, timingPrefs, validateBackup } from '../journal.js';
 import { trackActivity } from '../activity.js';
 
 const now = new Date(2026,0,1,0,2);
@@ -42,6 +42,8 @@ const oldNow=Date.now, oldInterval=globalThis.setInterval;
 globalThis.window={addEventListener:listen};
 globalThis.document={hasFocus:()=>focused,hidden:false,addEventListener:listen};
 globalThis.setInterval=fn=>{pulse=fn;};
+const storage = new Map([['puppy.clock.test',JSON.stringify({idle:8,gap:12,reading:600})]]);
+globalThis.localStorage={getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)};
 Date.now=()=>clock;
 const records=[];
 const db={append:async row=>records.push(row),read:async()=>records};
@@ -55,6 +57,54 @@ const advance=seconds=>{
     }
 };
 const total=id=>records.filter(r=>r.id===id).reduce(combine,blank());
+const firstEnabled = clock;
+assert.deepEqual(activity.clock.value,{mode:'stay',idle:8,gap:12,reading:600,liveSince:firstEnabled});
+advance(1200);
+assert.equal(total(a).ms,1200000);
+assert.equal(total(a).longest,1200000);
+document.hidden=true;
+handlers.visibilitychange();
+advance(300);
+handlers.focus();
+advance(60);
+document.hidden=false;
+handlers.visibilitychange();
+advance(11);
+handlers.pagehide();
+advance(90);
+handlers.pageshow();
+advance(4);
+assert.equal(total(a).ms,1215000);
+ctx.characterId=1;
+handlers.CHAT_CHANGED();
+advance(600);
+assert.equal(total(b).ms,600000);
+activity.browsing(true);
+advance(180);
+activity.browsing(false);
+clock+=3600000; // Missed heartbeats during OS suspend
+pulse();
+assert.equal(total(b).ms,600000);
+ctx.chatId=undefined;
+handlers.CHAT_CHANGED();
+advance(50);
+assert.equal(total(b).ms,600000);
+ctx.chatId='test';
+ctx.characterId=0;
+handlers.CHAT_CHANGED();
+clock=+new Date(2026,2,4,23,59,30);
+pulse();
+records.length=0;
+advance(90);
+assert.deepEqual([...new Set(records.map(r=>r.day))],['2026-03-04','2026-03-05']);
+assert.equal(total(a).ms,90000);
+activity.browsing(true);
+activity.clock.save({...activity.clock.value,mode:'active',idle:5});
+assert.equal(timingPrefs('test').value.mode,'active');
+assert.equal(timingPrefs('test').value.liveSince,firstEnabled);
+records.length=0;
+activity.browsing(false);
+console.log('PASS: foreground reading, background, page lifecycle, sleep, midnight, card changes and mode migration');
 advance(360);
 assert.equal(total(a).ms,300000);
 handlers.GENERATION_STARTED('normal',{},false);
@@ -109,6 +159,41 @@ activity.complete(pending,{total:88});
 assert.equal(total(owner(ctx)).ms,30000);
 assert.equal(total(owner(ctx)).tokens,0);
 assert.doesNotMatch(JSON.stringify(records),/test|开场|新增|A\.png/);
+// Two visible windows share the report, but only the focused one gets time.
+records.length=0;
+let foreground=0;
+const tabs=[0,1].map(i=>{
+    const events={};
+    const addEventListener=(name,fn)=>events[name]=fn;
+    const doc={hidden:false,hasFocus:()=>foreground===i,addEventListener};
+    const tabContext={...ctx,groupId:null,characterId:i,eventSource:{on:addEventListener}};
+    globalThis.window={addEventListener};
+    globalThis.document=doc;
+    const tracker=trackActivity(()=>tabContext,{reportId:'tabs',reportOn:true},null,()=>db);
+    return {events,doc,tracker,pulse};
+});
+function fire(i,event) {
+    globalThis.document=tabs[i].doc;
+    if (event==='pulse') tabs[i].pulse();
+    else tabs[i].events[event]();
+}
+for (let i=0;i<80;i++) {
+    if (i===40) {
+        foreground=1;
+        fire(0,'blur');
+        fire(1,'focus');
+    }
+    clock+=15000;
+    fire(0,'pulse');
+    fire(1,'pulse');
+}
+assert.deepEqual([total(a).ms,total(b).ms],[600000,600000]);
+const pref=tabs[1].tracker.clock;
+pref.save({...pref.value,mode:'active',idle:3});
+globalThis.document=tabs[0].doc;
+tabs[0].events.storage({key:pref.key,newValue:storage.get(pref.key)});
+assert.equal(tabs[0].tracker.clock.value.mode,'active');
+console.log('PASS: only the focused chat accrues time and the other window picks up the new mode');
 Date.now=oldNow;
 globalThis.setInterval=oldInterval;
 console.log('PASS: inactivity, foreground streaming, hidden tabs, report pause, card switches, groups, continuations and opt-out');

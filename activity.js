@@ -1,5 +1,5 @@
-import { blank, dayKey, identity, timingPrefs, intervals, openJournal, owner } from './journal.js?v=2.6.0-beta.1';
-import { countOutput } from './core.js?v=2.6.0-beta.1';
+import { blank, dayKey, identity, timingPrefs, intervals, openJournal, owner } from './journal.js?v=2.7.0';
+import { countOutput } from './core.js?v=2.7.0';
 
 const heartbeat = 15000;
 
@@ -13,7 +13,15 @@ export function trackActivity(context, settings, host, open = openJournal) {
     const clock = timingPrefs(settings.reportId);
     const store = open(settings.reportId);
     let enabled = !!settings.reportOn, failed = false, browsing = false;
-    let waitForChat = false;
+    // After the first tracked instant, archive imports may fill in messages
+    // but cannot reconstruct which tab was in front.
+    function startClock() {
+        if (!enabled || clock.value.liveSince) return;
+        clock.value.liveSince = Date.now();
+        try { clock.save(); } catch { failed = true; }
+    }
+    startClock();
+    let waitForChat = false, pageHidden = false;
     let id = null, since = 0, last = 0, activeUntil = 0;
     let generation, continuation, epoch = 0;
     const reports = new WeakSet();
@@ -24,7 +32,8 @@ export function trackActivity(context, settings, host, open = openJournal) {
     const write = row => store.append(row).catch(()=>{failed = true;});
     function tick(now = Date.now()) {
         if (!id) return;
-        const until = Math.min(now,Math.max(activeUntil,generation?.id === id ? generation.deadline : 0));
+        const until = clock.value.mode === 'stay' ? now :
+            Math.min(now,Math.max(activeUntil,generation?.id === id ? generation.deadline : 0));
         // Never credit a suspended page for a long gap between heartbeats.
         if (now >= last && now-last <= heartbeat*3) {
             for (const row of intervals(id,last,until,since)) write(row);
@@ -36,12 +45,16 @@ export function trackActivity(context, settings, host, open = openJournal) {
         tick();
         id = null;
     }
+    function currentChat() {
+        const c = context();
+        return c.chatId == null || c.chatId === '' ? null : owner(c);
+    }
     function engage() {
-        if (!enabled || browsing || document.hidden || !document.hasFocus()) return;
+        if (!enabled || browsing || pageHidden || document.hidden || !document.hasFocus()) return;
         waitForChat = false;
         const now = Date.now();
-        const next = owner(context());
-        if (next !== id || now > activeUntil) tick(now);
+        const next = currentChat();
+        if (next !== id || (clock.value.mode === 'active' && now > activeUntil)) tick(now);
         if (next !== id) {
             id = next;
             last = since = now;
@@ -54,20 +67,36 @@ export function trackActivity(context, settings, host, open = openJournal) {
         generation = continuation = null;
         engage();
     }
-    for (const event of ['focus','pageshow']) window.addEventListener(event,engage);
-    for (const event of ['blur','pagehide']) window.addEventListener(event,pause);
+    window.addEventListener('focus',engage);
+    window.addEventListener('blur',pause);
+    window.addEventListener('storage',event=>{
+        if (event.key !== clock.key || !event.newValue) return;
+        const next = timingPrefs(settings.reportId).value;
+        if (next.mode !== clock.value.mode || next.idle !== clock.value.idle) {
+            pause();
+            Object.assign(clock.value,next);
+            if (!waitForChat) engage();
+        } else Object.assign(clock.value,next);
+    });
+    window.addEventListener('pagehide',()=>{ pageHidden = true; pause(); });
+    window.addEventListener('pageshow',()=>{ pageHidden = false; engage(); });
     document.addEventListener('visibilitychange',()=>document.hidden ? pause() : engage());
     for (const event of ['pointerdown','wheel','touchmove','keydown','input']) {
         document.addEventListener(event,e=>{
             if (!e.isTrusted || !enabled || e.composedPath().includes(host)) return;
+            if (id && clock.value.mode === 'stay') return;
             if (id && Date.now() < activeUntil) activeUntil = Date.now()+clock.value.idle*60000;
             else engage();
         },{capture:true,passive:true});
     }
     setInterval(()=>{
-        if (!enabled || !id) return;
+        if (!enabled || browsing) return;
+        if (!id) {
+            if (clock.value.mode === 'stay' && !waitForChat) engage();
+            return;
+        }
         if (document.hidden || !document.hasFocus()) pause();
-        else if (owner(context()) !== id) switchChat();
+        else if (currentChat() !== id) switchChat();
         else tick();
     },heartbeat);
     on('APP_READY',engage);
@@ -133,6 +162,7 @@ export function trackActivity(context, settings, host, open = openJournal) {
             generation = continuation = null;
             epoch++;
             settings.reportOn = enabled = value;
+            startClock();
             ctx.saveSettingsDebounced();
             engage();
         },
