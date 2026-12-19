@@ -1,7 +1,7 @@
-import { isOpenRouter, normalize, parseTagName } from './core.js?v=2.7.0';
+import { isOpenRouter, normalize, parseTagName } from './core.js?v=2.8.0-beta.1';
 
 // Auto-continue, monitoring and custom model matching are always global.
-const fields = ['mode','transport','budget','preserve','words','protection','tagMode','tagName','composition','usage'];
+const fields = ['mode','transport','budget','preserve','words','protection','tagMode','tagName','composition','usage','vertexPrefix'];
 const pick = settings => Object.fromEntries(fields.map(k => [k, settings[k]]));
 
 // Only the selection belongs to a profile. Seed the shared list once on upgrade.

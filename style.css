@@ -278,6 +278,7 @@
 :host [data-tag] [data-page] { min-height: 36px; font-size: 13px; font-weight: 500; }
 :host [data-tag] .pt-composition { margin:6px 0 0; border-top:1px solid var(--line); }
 :host #pt-footer-note { overflow-wrap:anywhere; }
+:host [data-vertex-prefix] .switch { border-top:1px solid var(--line); padding-top:4px; margin-bottom:2px; }
 :host [data-page=tagMode] span { max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :host .manual-tag { margin: 8px 0 18px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
 :host .manual-tag .line { margin: 8px 0; }

@@ -1,16 +1,16 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.7.0';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.7.0';
-import { displayName, mountFloating } from './floating.js?v=2.7.0';
+import { isOpenRouter, defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.1';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.8.0-beta.1';
+import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.7.0';
-import { stallGuard, trackOutput } from './resume.js?v=2.7.0';
+import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.1';
 
-import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.7.0';
-import { copyDiagnosis } from './reports.js?v=2.7.0';
+import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.1';
+import { copyDiagnosis } from './reports.js?v=2.8.0-beta.1';
 
-import { trackActivity } from './activity.js?v=2.7.0';
-import { mountJournal } from './journal-view.js?v=2.7.0';
+import { trackActivity } from './activity.js?v=2.8.0-beta.1';
+import { mountJournal } from './journal-view.js?v=2.8.0-beta.1';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -54,7 +54,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.7.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -81,7 +81,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.7.0
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β1
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -114,6 +114,10 @@ panel.innerHTML = `
     <small data-protect-note></small>
     <label class="switch pt-composition">使用内置思维链锁<input type="checkbox" role="switch" data-k="composition" aria-describedby="pt-footer-note"></label>
     <small id="pt-footer-note"></small>
+   </div>
+   <div data-vertex-prefix hidden>
+    <label class="switch">Vertex 缓存优化<input type="checkbox" role="switch" data-k="vertexPrefix" aria-describedby="pt-prefix-note"></label>
+    <small id="pt-prefix-note">发送时将可识别的固定模板移到聊天历史前，保留末尾指令。顺序变化可能影响文风。</small>
    </div>
   </div>
   <section class="log" aria-label="原生思考统计">
@@ -190,7 +194,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / OpenRouter / Vertex AI · v2.7.0</small>
+   <small>OpenAI 兼容 / OpenRouter / Vertex AI · v2.8.0-beta.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -311,13 +315,14 @@ function sync() {
     route.querySelector('span').textContent = vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
     $p('[data-route-note]').textContent = [
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
-        s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
+        s.mode === 'preset' ? (s.preserve || (vertex && s.vertexPrefix) ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
         : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
         : s.mode === 'off' ? '' : vertex ? '使用 Vertex 原生通道，旧版后端需要配套补丁。'
         : router ? '请求 LOW，推理摘要沿用酒馆设置。'
         : s.transport === 'google' ? '需中转支持 extra_body。关闭推理摘要，仍会有原生思考。' : '',
     ].filter(Boolean).join(' ');
     $p('[data-soft]').hidden = s.mode === 'off';
+    $p('[data-vertex-prefix]').hidden = !vertex;
     $p('[data-budget]').hidden = !budget;
     $p('[data-length]').hidden = !s.preserve;
     $p('[data-tag]').hidden = !s.preserve;
@@ -570,7 +575,7 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     // This event has no AbortSignal. Always prepare the request, but don't
     // clear the active chat's UI for another extension's concurrent request.
     if (hasForeground()) {
-        prepare(data, config, yaml);
+        prepare(data, config, yaml, undefined, context());
         return;
     }
     sync();
@@ -580,7 +585,7 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     tagStatus = options.length > 1 ? options.length + ' 个候选' : options.length ? '待确认 ' + options[0] : '待识别';
     showTag();
     if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
-    const note = prepare(data, config, yaml);
+    const note = prepare(data, config, yaml, undefined, context());
     $p('[data-status]').textContent = data.model + ' · ' + note;
 });
 

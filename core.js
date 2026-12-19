@@ -1,7 +1,9 @@
+import { vertexPrefixPlan } from './vertex-prefix.js?v=2.8.0-beta.1';
+
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
-    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', composition:false,
+    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', composition:false, vertexPrefix:false,
 };
 
 export function modelFamily(model) {
@@ -41,6 +43,7 @@ export function parseTagName(value) {
 export function normalize(old = {}) {
     const s = { ...defaults, ...old };
     s.composition = old.composition === true;
+    s.vertexPrefix = old.vertexPrefix === true;
     s.monitor ??= defaults.monitor;
     if (!old.revision && [32,64].includes(Number(s.budget))) s.budget = 0;
     s.revision = 13;
@@ -384,7 +387,7 @@ export function routeOf(d, s, yaml) {
     } catch { return 'skip'; }
 }
 
-export function prepare(d, s, yaml, effective) {
+export function prepare(d, s, yaml, effective, ctx) {
     if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct', 'preset'].includes(s.mode)) return '';
     const patch = {};
     const notes = [];
@@ -468,6 +471,20 @@ export function prepare(d, s, yaml, effective) {
         if (s.mode === 'direct') notes.push('直接创作');
         if (['soft','prompt'].includes(s.mode)) notes.push('软目标 ' + s.budget);
         if (s.preserve && s.protection !== 'check') notes.push(s.protection === 'full' ? '完整保护' : s.protection === 'strong' ? '加强保护' : '标准保护');
+    }
+    // Match the original messages, then move whole entries on the outbound
+    // copy so the existing hints and footer remain attached to the same text.
+    if (vertex && s.vertexPrefix === true) {
+        const move = vertexPrefixPlan(d,ctx);
+        if (move?.count) {
+            const {anchor,from,count} = move;
+            const messages = patch.messages ?? d.messages;
+            patch.messages = [
+                ...messages.slice(0,anchor), ...messages.slice(from,from+count),
+                ...messages.slice(anchor,from), ...messages.slice(from+count),
+            ];
+        }
+        notes.push(move?.note || '未调整模板顺序');
     }
     Object.assign(d, patch);
     return notes.join(' · ') || '未修改';
