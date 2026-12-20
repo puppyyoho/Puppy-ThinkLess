@@ -1,0 +1,36 @@
+diff --git a/src/endpoints/backends/chat-completions.js b/src/endpoints/backends/chat-completions.js
+index 0e72873..16c3ea1 100644
+--- a/src/endpoints/backends/chat-completions.js
++++ b/src/endpoints/backends/chat-completions.js
+@@ -486,7 +486,7 @@ async function sendMakerSuiteRequest(request, response) {
+     }
+
+     const model = String(request.body.model);
+-    const puppyGemini4 = useVertexAi && request.body.puppy_neon === true && ['gemini-4-neon', 'gemini-4-carbon'].includes(model);
++    const puppyGemini4 = useVertexAi && request.body.puppy_neon === true && ['gemini-4-neon', 'gemini-4-carbon', 'gemini-4-hydrogen', 'gemini-helium'].includes(model);
+     const stream = Boolean(request.body.stream);
+     const enableWebSearch = Boolean(request.body.enable_web_search);
+     const requestImages = Boolean(request.body.request_images);
+@@ -601,8 +601,9 @@ async function sendMakerSuiteRequest(request, response) {
+             }
+         }
+
+-        if (puppyGemini4 && request.body.puppy_neon_low === true && reasoningEffort === 'low') {
+-            generationConfig.thinkingConfig = { thinkingLevel: 'LOW', includeThoughts: includeReasoning };
++        if (puppyGemini4 && request.body.puppy_neon_low === true &&
++            (reasoningEffort === 'low' || (model === 'gemini-helium' && reasoningEffort === 'minimal'))) {
++            generationConfig.thinkingConfig = { thinkingLevel: reasoningEffort === 'minimal' ? 'MINIMAL' : 'LOW', includeThoughts: includeReasoning };
+         } else if (isThinkingConfigModel(model)) {
+             const thinkingConfig = { includeThoughts: includeReasoning };
+
+@@ -740,6 +741,10 @@ async function sendMakerSuiteRequest(request, response) {
+             signal: controller.signal,
+         });
+
++        if (puppyGemini4 && generateResponse.ok && body.generationConfig?.thinkingConfig?.thinkingLevel) {
++            response.setHeader('X-Puppy-Vertex-Thinking', body.generationConfig.thinkingConfig.thinkingLevel);
++        }
++
+         if (stream) {
+             try {
+                 // Pipe remote SSE stream to Express response

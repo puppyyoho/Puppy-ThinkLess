@@ -1,4 +1,4 @@
-import { channelName, groups, routes, time } from './insights.js?v=2.7.1';
+import { channelName, groups, routes, time } from './insights.js?v=2.8.0-beta.3';
 
 export function advise(rows,profile) {
     if (!profile?.id) return [];

@@ -64,8 +64,15 @@ export function presetCheck(r, done) {
 }
 
 export const channelName = row => row.vertex ? 'Vertex AI' : row.openai ? 'OpenAI' : row.openrouter ? 'OpenRouter' : 'OpenAI 兼容';
-export const routes = {observe:'未修改请求', openai:'OpenAI · LOW 转发未确认', openrouter:'OpenRouter', standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
-export const modes = { observe:'仅统计', low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
+export const routes = {observe:'未修改请求', openai:'OpenAI', openrouter:'OpenRouter', standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
+export const modes = { observe:'仅统计', params:'纯参数压制', low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
+export function routeText(row, delivery=true) {
+    const route = Object.hasOwn(routes,row.route) ? routes[row.route] : '未知';
+    if (!['standard','google','openrouter','openai','vertex'].includes(row.route)) return route;
+    const level=row.effort==='minimal' ? 'MINIMAL' : 'LOW';
+    const status=row.route==='vertex' && row.forwarded===true ? '后端已转发' : '转发未确认';
+    return route+' '+level+(delivery?' · '+status:'');
+}
 export const protectionNames = { check:'仅统计', normal:'标准保护', strong:'加强保护', full:'完整保护' };
 
 // Only report on a measured, unambiguous visible section. The caller supplies
@@ -87,7 +94,7 @@ export function strategy(row) {
     }
     const target = row.target == null ? '' : ' ' + row.target;
     const expected = row.protect ? ' · ' + (protectionNames[row.protection] || '保护') + ' · ' + (row.words || '仅标签') + (row.words ? ' 字' : '') : '';
-    const route = (routes[row.route] || '未知') + (row.hintMissing ? ' · 提示词未确认' : '');
+    const route = routeText(row,false) + (row.hintMissing ? ' · 提示词未确认' : '');
     const channel = row.route === 'vertex' ? route : row.vertex ? 'Vertex ' + route
         : row.openai && row.route !== 'openai' ? 'OpenAI ' + route
         : row.openrouter && row.route !== 'openrouter' ? 'OpenRouter ' + route : route;

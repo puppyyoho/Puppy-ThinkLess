@@ -1,16 +1,17 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.7.1';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.7.1';
-import { displayName, mountFloating } from './floating.js?v=2.7.1';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.3';
+import { effortFor, effectiveSettings, vertexConfirmed } from './core.js?v=2.8.0-beta.3';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.3';
+import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.3';
 
-import { snapshot, historyPanel } from './history.js?v=2.7.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.7.1';
+import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.3';
+import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.3';
 
-import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.7.1';
-import { copyDiagnosis } from './reports.js?v=2.7.1';
+import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.3';
+import { copyDiagnosis } from './reports.js?v=2.8.0-beta.3';
 
-import { trackActivity } from './activity.js?v=2.7.1';
-import { mountJournal } from './journal-view.js?v=2.7.1';
+import { trackActivity } from './activity.js?v=2.8.0-beta.3';
+import { mountJournal } from './journal-view.js?v=2.8.0-beta.3';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -31,7 +32,8 @@ memory.select(profileFor(ctx));
 const puppy = new URL('./puppy.png', import.meta.url).href;
 const icon = (paths, size = 18) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">${paths}</svg>`;
 const modes = [
-    ['low','轻度压制','请求 LOW，不设思考软目标。'],
+    ['params','纯参数压制','只调节思考档位。保留字数和标签统计，不追加提示词。'],
+    ['low','轻度压制','请求模型的低档位，不设思考软目标。'],
     ['soft','加强压制','调低思考参数，再用提示词指定软目标。'],
     ['direct','直接创作','调低思考参数，提示从预设首个可见栏目开篇。'],
     ['prompt','提示词压制','只追加提示词，适合不支持调低参数的中转。'],
@@ -45,16 +47,20 @@ const protections = [
     ['full','完整','优先满足长度目标，逐段写全，正文篇幅单独计算。'],
 ];
 const transports = [
-    ['standard','通用模式','通过 reasoning_effort 请求 LOW，适合常见的 OpenAI 兼容中转。'],
+    ['standard','通用模式','通过 reasoning_effort 设置档位，适合常见的 OpenAI 兼容中转。'],
     ['google','谷歌模式','通过 extra_body 传入谷歌参数，需中转支持。'],
 ];
 const chevron = icon('<path d="m9 6 6 6-6 6"/>',16);
 const host = document.createElement('div');
 host.id = 'puppy-thinkless';
+const heliumLevels = [
+    ['minimal','MINIMAL','Helium 最低档，优先减少原生思考。仍可能产生思考用量。'],
+    ['low','LOW','保留更多思考空间。中转不支持 MINIMAL 时也可使用。'],
+];
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.7.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.3', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -68,7 +74,7 @@ panel.innerHTML = `
 <section id="puppy-panel" role="dialog" aria-label="${displayName}" hidden>
  <header>
   <div class="brand">Puppy <em>ThinkLess</em></div>
-  <div class="subtitle" title="Neon / Carbon">
+  <div class="subtitle" title="Neon / Carbon / Hydrogen / Helium">
    <span class="bbq">
     <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#713834" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
      <g transform="rotate(42 12 12)">
@@ -81,7 +87,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.7.1
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β3
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -92,6 +98,7 @@ panel.innerHTML = `
  <main>
   <div class="setting-rows">
    <button type="button" data-page="mode">思考控制<span></span>${chevron}</button>
+   <button type="button" data-page="helium" hidden>Helium 档位<span></span>${chevron}</button>
    <button type="button" data-page="transport">参数注入方式<span></span>${chevron}</button>
   </div>
   <small data-route-note></small>
@@ -103,7 +110,7 @@ panel.innerHTML = `
    <div class="nums">${[0,128,256].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>
    <small data-zero>0 仅表示尽量跳过原生思考，不限制预设篇幅。</small>
    </div>
-   <label class="switch">保护预设可见段落<input type="checkbox" role="switch" data-k="preserve"></label>
+   <label class="switch" data-preserve>保护预设可见段落<input type="checkbox" role="switch" data-k="preserve"></label>
    <div class="line length" data-length>
     <label for="pt-words">思维链长度目标 <span>字</span></label>
     <input id="pt-words" type="number" inputmode="numeric" min="0" max="20000" step="1" data-k="words">
@@ -190,7 +197,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.7.1</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.3</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -264,9 +271,10 @@ copy.onclick = () => {
     const cfg = context().chatCompletionSettings ?? {};
     const profile = profileFor(context());
     const passive = observeOnly(cfg);
+    const activeConfig=effectiveSettings(s);
     copyDiagnosis(copy, {
         idle:true, openai:cfg.chat_completion_source === 'openai', openrouter:isOpenRouter(cfg), family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
-        mode:passive ? 'observe' : s.mode, monitor:s.monitor, transport:s.transport, protect:s.preserve, protection:passive ? 'check' : s.protection,
+        mode:passive ? 'observe' : s.mode, monitor:s.monitor, transport:s.transport, protect:activeConfig.preserve, protection:passive ? 'check' : activeConfig.protection,
     });
 };
 const saveRow = historyPanel(panel, deleted => {
@@ -279,9 +287,11 @@ function showTag() {
     const el = $p('[data-page=tagMode] span');
     const text = s.tagMode === 'manual' ? '手动 · ' + s.tagName : '自动 · ' + (recognized || tagStatus);
     if (el.textContent !== text) el.textContent = el.title = text;
-    const check = s.protection === 'check';
+    const pure=s.mode==='params';
+    const check = pure || s.protection === 'check';
+    $p('.pt-composition').hidden=pure;
     $p('[data-k=composition]').disabled = check;
-    $p('#pt-footer-note').textContent = check ? '仅统计时暂停使用思维链锁。'
+    $p('#pt-footer-note').textContent = pure ? '' : check ? '仅统计时暂停使用思维链锁。'
         : !s.composition ? ''
         : s.tagMode === 'manual' ? '从 <'+s.tagName+'> 开始，逐项写完再进入正文。'
         : '跟随本轮预设。没有唯一标签时跳过，可在「标签识别」里手动指定。';
@@ -313,6 +323,13 @@ function sync() {
     const router = isOpenRouter(cfg);
     const native = cfg?.chat_completion_source === 'openai';
     const passive = observeOnly(cfg);
+    const pure=s.mode==='params';
+    const model=vertex ? cfg.vertexai_model : native ? cfg.openai_model
+        : cfg?.chat_completion_source==='openrouter' ? cfg.openrouter_model : cfg?.custom_model;
+    const effort=effortFor(model,s).toUpperCase();
+    const helium=$p('[data-page=helium]');
+    helium.hidden=passive || modelFamily(model)!=='Helium' || ['off','prompt','preset'].includes(s.mode);
+    helium.querySelector('span').textContent=effort;
     const budget = ['soft','prompt'].includes(s.mode);
     $p('[data-page=mode]').disabled = passive;
     $p('[data-page=mode] span').textContent = passive ? (s.monitor ? '仅统计' : '统计已关闭') : modes.find(([k])=>k===s.mode)[1];
@@ -324,21 +341,24 @@ function sync() {
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
         s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
         : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
-        : s.mode === 'off' ? '' : vertex ? '使用 Vertex 原生通道，旧版后端需要配套补丁。'
-        : native ? '向酒馆请求 LOW，是否转发取决于酒馆和模型。'
-        : router ? '请求 LOW，推理摘要沿用酒馆设置。'
-        : s.transport === 'google' ? '需中转支持 extra_body。关闭推理摘要，仍会有原生思考。' : '',
+        : s.mode === 'off' ? '' : vertex ? '请求 '+effort+'。H 系列和转发确认需要新版 Vertex 补丁。'
+        : native ? '向酒馆请求 '+effort+'，是否转发取决于酒馆和模型。'
+        : router ? '请求 '+effort+'，推理摘要沿用酒馆设置。'
+        : s.transport === 'google' ? '请求 '+effort+'，需中转支持 extra_body。'+(pure?'':'不请求推理摘要。') : '请求 '+effort+'，需要中转支持。',
     ].filter(Boolean).join(' ');
     $p('[data-soft]').hidden = passive || s.mode === 'off';
     $p('[data-budget]').hidden = !budget;
-    $p('[data-length]').hidden = !s.preserve;
-    $p('[data-tag]').hidden = !s.preserve;
+    $p('[data-preserve]').hidden=pure;
+    $p('[data-page=protection]').hidden=pure;
+    $p('[data-length]').hidden = !pure && !s.preserve;
+    $p('[data-tag]').hidden = !pure && !s.preserve;
     $p('[data-page=protection] span').textContent = protections.find(([value]) => value === s.protection)[1];
-    $p('[data-protect-note]').textContent = s.protection === 'check' ? '仅统计，不追加篇幅要求。'
+    $p('[data-protect-note]').textContent = pure ? '按预设调整统计目标，只核对字数和标签。切回原模式可恢复篇幅保护和思维链锁。'
+        : s.protection === 'check' ? '仅统计，不追加篇幅要求。'
         : s.words === 0 ? '仅保留预设原有篇幅，不追加字数。'
         : s.protection === 'full' ? '预设要求更多字数时，采用更高的目标。' : '按预设调整本轮目标，同名分段合计字数。';
     $p('[data-zero]').hidden = s.budget !== 0;
-    $p('[data-usage-note]').hidden = $p('[data-option]').hidden = passive || native || !s.monitor || s.mode === 'off' || vertex || router;
+    $p('[data-usage-note]').hidden = $p('[data-option]').hidden = pure || passive || native || !s.monitor || s.mode === 'off' || vertex || router;
     $p('.resume').hidden = passive || !s.monitor || s.mode === 'off';
     $p('[data-resume-note]').hidden = passive || !s.resume || !s.monitor || s.mode === 'off';
     for (const field of panel.querySelectorAll('[data-k]')) {
@@ -504,8 +524,8 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
     const appearance = field === 'appearance';
     $p('[data-appearance]').hidden = !appearance;
     const entries = appearance ? [] : tags ? [['auto','自动识别','跟随当前预设，用回复中的可见标签核对。']]
-        : {mode:modes,transport:transports,protection:protections}[field];
-    $p('#pt-page-name').textContent = {appearance:'外观',tagMode:'标签识别',mode:'思考控制',transport:'参数注入方式',protection:'保护强度'}[field];
+        : {mode:modes,transport:transports,protection:protections,helium:heliumLevels}[field];
+    $p('#pt-page-name').textContent = {appearance:'外观',tagMode:'标签识别',mode:'思考控制',transport:'参数注入方式',protection:'保护强度',helium:'Helium 档位'}[field];
     $p('[data-tag-settings]').hidden = !tags;
     if (tags) refreshTags();
     const list = $p('[data-choices]');
@@ -732,7 +752,8 @@ window.fetch = function(input, init) {
                         composition:footerSent,
                         protection:s.protection, words: s.preserve ? effective.words : 0,
                         target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
-                    routeLabel = routes[r.route];
+                    if (!['observe','prompt','skip'].includes(r.route)) r.effort=effortFor(d.model,s);
+                    routeLabel = routeText(r);
                     if (passive) $p('[data-status]').textContent = channelName(r) + ' · 仅统计 · 未修改请求';
                     if (r.route === 'skip' || (hint && !sent)) {
                         const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
@@ -756,10 +777,13 @@ window.fetch = function(input, init) {
     active = true;
     foregroundSignal = proc ? init.signal : undefined;
     const modeName = r.mode === 'observe' ? '仅统计' : modes.find(([k])=>k===r.mode)?.[1];
-    $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
-        + ' · ' + routeLabel + (r.stream ? ' · 流式' : ' · 非流式')
-        + (r.protect && r.mode !== 'observe' ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '')
-        + (r.composition ? ' · 内置思维链锁' : '');
+    const showRequest = () => {
+        $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
+            + ' · ' + routeLabel + (r.stream ? ' · 流式' : ' · 非流式')
+            + (r.protect && r.mode !== 'observe' ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '')
+            + (r.composition ? ' · 内置思维链锁' : '');
+    };
+    showRequest();
     const start = performance.now();
     const elapsed = () => (performance.now() - start) / 1000;
     let finishDisplay;
@@ -776,6 +800,15 @@ window.fetch = function(input, init) {
     }, 250);
     request.then(async response => {
         r.headersAt = elapsed();
+        if (vertexConfirmed(r,response)) {
+            r.forwarded=true;
+            if (id===generation) {
+                routeLabel=routeText(r)+(r.hintMissing?' · 提示词未确认':'');
+                showRequest();
+                const note=$p('[data-status]');
+                note.textContent=note.textContent.replace('转发未确认','后端已转发');
+            }
+        }
         if (!response.ok) r.failure = 'HTTP ' + response.status;
         else await observeUsage(response, r, elapsed, proc, init.signal, id);
     }, error => {

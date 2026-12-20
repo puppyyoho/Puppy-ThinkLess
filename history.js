@@ -1,9 +1,9 @@
-import { fingerprint } from './profiles.js?v=2.7.1';
-import { showAdvice } from './advice.js?v=2.7.1';
-import { phase, fragmentEstimate } from './core.js?v=2.7.1';
-import { channelName, renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.7.1';
+import { fingerprint } from './profiles.js?v=2.8.0-beta.3';
+import { showAdvice } from './advice.js?v=2.8.0-beta.3';
+import { phase, fragmentEstimate, families } from './core.js?v=2.8.0-beta.3';
+import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.8.0-beta.3';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.7.1';
+import { copyDiagnosis, summarize } from './reports.js?v=2.8.0-beta.3';
 
 const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
@@ -15,7 +15,9 @@ export function snapshot(r, duration) {
         profileId:r.profileId, channelId:r.channelId,
         tagId:r.protect ? fingerprint(r.tagMode==='manual' ? r.tagName : 'auto:'+JSON.stringify(r.tagOptions || [])) : undefined,
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openai: !!r.openai, openrouter: !!r.openrouter, status: phase(r, true),
-        family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
+        family: families.includes(r.family) ? r.family : undefined,
+        effort:['low','minimal'].includes(r.effort) ? r.effort : undefined,
+        forwarded:r.route==='vertex' && r.forwarded===true,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
         outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent, composition:!!r.composition,
@@ -120,7 +122,7 @@ export function historyPanel(root, onDelete, profile) {
             const extra = document.createElement('small');
             const parts = [];
             if (row.family) parts.push(row.family);
-            if (row.route) parts.push(routes[row.route]);
+            if (row.route) parts.push(routeText(row));
             if (row.mode !== 'observe' && row.protect && row.protection) parts.push(protectionNames[row.protection]);
             if (row.composition) parts.push('内置思维链锁');
             if (row.hintMissing) parts.push('提示词未确认');

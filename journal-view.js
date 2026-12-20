@@ -1,9 +1,9 @@
-import { album, collection, commemorations } from './album.js?v=2.7.1';
-import { keepsake } from './keepsake.js?v=2.7.1';
-import { identity, breakdown, period, stats, dayKey, validateBackup } from './journal.js?v=2.7.1';
+import { album, collection, commemorations } from './album.js?v=2.8.0-beta.3';
+import { keepsake } from './keepsake.js?v=2.8.0-beta.3';
+import { identity, breakdown, period, stats, dayKey, validateBackup } from './journal.js?v=2.8.0-beta.3';
 
-import { mountSync } from './auto-sync.js?v=2.7.1';
-import { sources, scanHistory, milestones } from './backfill.js?v=2.7.1';
+import { mountSync } from './auto-sync.js?v=2.8.0-beta.3';
+import { sources, scanHistory, milestones } from './backfill.js?v=2.8.0-beta.3';
 
 const num = n => n.toLocaleString('zh-CN');
 const mmdd = day => Number(day.slice(5,7))+'月'+Number(day.slice(8))+'日';

@@ -1,19 +1,38 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
-    mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
+    mode: 'low', helium:'minimal', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
     transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', composition:false,
 };
 
+export const families = ['Neon','Carbon','Hydrogen','Helium'];
 export function modelFamily(model) {
     if (typeof model !== 'string') return;
     const id = model.trim().toLowerCase();
-    const match = id.match(/(?:^|[^a-z0-9])gemini[._ -]*4[._ -]*(neon|carbon)(?:$|[^a-z0-9])/);
-    if (match) return match[1] === 'carbon' ? 'Carbon' : 'Neon';
+    const match = id.match(/(?:^|[^a-z0-9])gemini[._ -]*(?:4[._ -]*)?(neon|carbon|hydrogen|helium)(?:$|[^a-z0-9])/);
+    if (match) return families.find(f=>f.toLowerCase()===match[1]);
     // With a relay prefix, the model name usually comes last.
-    const neon = id.lastIndexOf('neon');
-    const carbon = id.lastIndexOf('carbon');
-    if (carbon > neon) return 'Carbon';
-    if (neon >= 0) return 'Neon';
+    let best=-1, family;
+    for (const f of families) {
+        const index=id.lastIndexOf(f.toLowerCase());
+        if (index>best) { best=index; family=f; }
+    }
+    return family;
+}
+
+export function effortFor(model,s) {
+    return modelFamily(model)==='Helium' && s.helium!=='low' ? 'minimal' : 'low';
+}
+
+// Resolve per request. Never overwrite a profile's saved protection and footer.
+export function effectiveSettings(s) {
+    return s.mode==='params'
+        ? {...s,preserve:true,protection:'check',composition:false,usage:false}
+        : s;
+}
+
+export function vertexConfirmed(row,response) {
+    if (row.route!=='vertex' || !response.ok || !['minimal','low'].includes(row.effort)) return false;
+    return response.headers?.get('X-Puppy-Vertex-Thinking')===row.effort.toUpperCase();
 }
 
 export function isOpenRouter(data) {
@@ -35,6 +54,7 @@ export function matches(data, settings) {
 // derived for one request only, never stored as the user's selected mode.
 export function requestSettings(data, s, yaml) {
     if (s.mode === 'off') return;
+    s=effectiveSettings(s);
     const source = data?.chat_completion_source;
     if (!['openai','custom'].includes(source)) return matches(data,s) ? s : undefined;
     let control = matches(data,s);
@@ -70,7 +90,8 @@ export function normalize(old = {}) {
         s.tagMode = s.tagName === defaults.tagName ? 'auto' : 'manual';
     }
     if (!['standard','google'].includes(s.transport)) s.transport = 'standard';
-    if (!['low','soft','prompt','direct','preset','off'].includes(s.mode)) s.mode = 'low';
+    if (!['low','soft','prompt','direct','preset','params','off'].includes(s.mode)) s.mode = 'low';
+    if (s.helium!=='low') s.helium='minimal';
     if (!['check','normal','strong','full'].includes(s.protection)) s.protection = 'normal';
     return s;
 }
@@ -220,7 +241,7 @@ Complete the entire creative record at full depth before proceeding to the narra
 }
 
 export function compositionEnabled(s) {
-    return s.composition === true && s.preserve && s.mode !== 'off' && s.protection !== 'check';
+    return s.composition === true && s.preserve && !['off','params','observe'].includes(s.mode) && s.protection !== 'check';
 }
 
 function resolveFooter(messages, type, tags) {
@@ -261,7 +282,7 @@ export function withPresetMinimum(s, messages, type) {
 }
 
 function baseInstructions(s) {
-    if (s.mode === 'off') return [];
+    if (['off','params','observe'].includes(s.mode)) return [];
     const lines = [];
     if (s.mode === 'direct' && !s.footerTag) lines.push('直接从预设指定的第一个可见栏目开始创作，按原顺序完成所有栏目和正文。');
     if (s.mode === 'soft' || s.mode === 'prompt') {
@@ -373,9 +394,9 @@ function conflicts(body) {
 
 // Keep explicit budgets and other thinking controls intact. An existing
 // visibility preference alone is compatible with OpenRouter's effort field.
-function routerConflict({reasoning = {}, ...rest}) {
+function routerConflict({reasoning = {}, ...rest}, effort) {
     return !reasoning || typeof reasoning !== 'object' || Array.isArray(reasoning) ||
-        Object.keys(reasoning).some(k => k !== 'exclude' && !(k === 'effort' && reasoning.effort === 'low')) ||
+        Object.keys(reasoning).some(k => k !== 'exclude' && !(k === 'effort' && reasoning.effort === effort)) ||
         'reasoning_effort' in rest || conflicts(rest);
 }
 
@@ -383,29 +404,33 @@ function routerConflict({reasoning = {}, ...rest}) {
 export function routeOf(d, s, yaml) {
     if (s.mode === 'observe') return 'observe';
     if (s.mode === 'prompt' || s.mode === 'preset') return 'prompt';
-    if (d.chat_completion_source === 'openai') return d.reasoning_effort === 'low' ? 'openai' : 'skip';
+    const effort=effortFor(d.model,s);
+    if (d.chat_completion_source === 'openai') return d.reasoning_effort === effort ? 'openai' : 'skip';
     if (d.chat_completion_source === 'vertexai') {
-        return d.puppy_neon && d.puppy_neon_low && d.reasoning_effort === 'low' ? 'vertex' : 'skip';
+        return d.puppy_neon && d.puppy_neon_low && d.reasoning_effort === effort ? 'vertex' : 'skip';
     }
-    if (d.chat_completion_source === 'openrouter') return d.reasoning_effort === 'low' ? 'openrouter' : 'skip';
+    if (d.chat_completion_source === 'openrouter') return d.reasoning_effort === effort ? 'openrouter' : 'skip';
     try {
         const body = parseBody(d.custom_include_body, yaml);
         const keys = excluded(d, yaml);
         if (body.model && body.model !== d.model) return 'skip';
         if (isOpenRouter(d)) {
-            return !keys.includes('reasoning') && !d.reasoning_effort && !routerConflict(body) &&
-                body.reasoning?.effort === 'low' ? 'openrouter' : 'skip';
+            return !keys.includes('reasoning') && !d.reasoning_effort && !routerConflict(body,effort) &&
+                body.reasoning?.effort === effort ? 'openrouter' : 'skip';
         }
         if (s.transport === 'google') {
             return !keys.includes('extra_body') && !d.reasoning_effort && !body.reasoning_effort &&
-                body.extra_body?.google?.thinking_config?.thinking_level === 'low' ? 'google' : 'skip';
+                body.extra_body?.google?.thinking_config?.thinking_level === effort ? 'google' : 'skip';
         }
-        return !keys.includes('reasoning_effort') && body.reasoning_effort === 'low' && !conflicts(body) ? 'standard' : 'skip';
+        return !keys.includes('reasoning_effort') && body.reasoning_effort === effort && !conflicts(body) ? 'standard' : 'skip';
     } catch { return 'skip'; }
 }
 
 export function prepare(d, s, yaml, effective) {
-    if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct', 'preset'].includes(s.mode)) return '';
+    if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct', 'preset','params'].includes(s.mode)) return '';
+    s=effectiveSettings(s);
+    const effort=effortFor(d.model,s);
+    const label=effort.toUpperCase();
     const patch = {};
     const notes = [];
     const low = s.mode !== 'prompt' && s.mode !== 'preset';
@@ -419,22 +444,22 @@ export function prepare(d, s, yaml, effective) {
         notes.push('Vertex AI');
         if (low) {
             patch.puppy_neon_low = true;
-            patch.reasoning_effort = 'low';
-            notes.push('请求 LOW · 需后端支持');
+            patch.reasoning_effort = effort;
+            notes.push('已请求 '+label+'，转发未确认');
         }
     } else if (d.chat_completion_source === 'openai') {
         // Native OpenAI ignores custom YAML and can filter effort by model.
         notes.push('OpenAI');
         if (low) {
-            patch.reasoning_effort = 'low';
-            notes.push('已请求 LOW，转发未确认');
+            patch.reasoning_effort = effort;
+            notes.push('已请求 '+label+'，转发未确认');
         }
     } else if (d.chat_completion_source === 'openrouter') {
         // ST maps this field to reasoning.effort and include_reasoning to
         // reasoning.exclude. Leave the latter and provider routing to ST.
         if (low) {
-            patch.reasoning_effort = 'low';
-            notes.push('已设置 low');
+            patch.reasoning_effort = effort;
+            notes.push('已请求 '+label);
         }
     } else if (low || usage) {
         try {
@@ -445,11 +470,11 @@ export function prepare(d, s, yaml, effective) {
             if (low) {
                 if (router) {
                     if (keys.includes('reasoning')) notes.push('排除列表阻止了 OpenRouter 参数');
-                    else if (routerConflict(body)) notes.push('已有思考配置，跳过注入');
+                    else if (routerConflict(body,effort)) notes.push('已有思考配置，跳过注入');
                     else {
-                        body.reasoning = {...body.reasoning, effort:'low'};
+                        body.reasoning = {...body.reasoning, effort};
                         injected = true;
-                        notes.push('已设置 low');
+                        notes.push('已请求 '+label);
                     }
                 } else if (conflicts(body)) notes.push('已有思考配置，跳过注入');
                 else if (s.transport === 'google') {
@@ -459,15 +484,17 @@ export function prepare(d, s, yaml, effective) {
                     else if ('reasoning_effort' in body || [extra,google].some(x => typeof x !== 'object' || Array.isArray(x))) {
                         notes.push('附加参数冲突，跳过 Google 注入');
                     } else {
-                        body.extra_body = {...extra, google: {...google, thinking_config: {thinking_level:'low', include_thoughts:false}}};
+                        const config = {thinking_level:effort};
+                        if (s.mode!=='params') config.include_thoughts=false;
+                        body.extra_body = {...extra, google: {...google, thinking_config: config}};
                         injected = true;
-                        notes.push('谷歌模式 low · 不请求推理摘要');
+                        notes.push('谷歌模式 · 已请求 '+label+(s.mode==='params'?'':' · 不请求推理摘要'));
                     }
-                } else if (keys.includes('reasoning_effort')) notes.push('排除列表阻止了 low');
+                } else if (keys.includes('reasoning_effort')) notes.push('排除列表阻止了 '+label);
                 else {
-                    patch.reasoning_effort = body.reasoning_effort = 'low';
+                    patch.reasoning_effort = body.reasoning_effort = effort;
                     injected = true;
-                    notes.push('已设置 low');
+                    notes.push('已请求 '+label);
                 }
             }
             if (usage && !keys.includes('stream_options')) {
@@ -486,7 +513,7 @@ export function prepare(d, s, yaml, effective) {
             return '自定义请求体解析失败，保留原请求';
         }
     }
-    const plan = effective ?? withPresetMinimum(s, d.messages, d.type);
+    const plan = s.mode==='params' ? s : effective ?? withPresetMinimum(s, d.messages, d.type);
     const [head,tail,footer] = instructionParts(plan);
     if (plan.footerSkip) notes.push('已跳过思维链锁（'+plan.footerSkip+'）');
     if ((head || tail || footer) && Array.isArray(d.messages)) {
@@ -805,7 +832,7 @@ export function compare(r, done) {
         if (r.statsLost) return '未读取到思考用量';
         if (r.failure || r.error) return '统计不可用';
         if (r.total != null || r.candidates != null) return '未返回思考分项';
-        return r.stream && !r.vertex && !r.openrouter && !r.openai && r.mode !== 'observe' && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
+        return r.stream && !r.vertex && !r.openrouter && !r.openai && !['observe','params'].includes(r.mode) && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
     }
     if (!done) return '接口已回传用量';
     if (r.resumeState || r.failure || r.error || r.statsLost || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';
