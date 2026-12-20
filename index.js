@@ -107,7 +107,7 @@ panel.innerHTML = `
    <summary>转发补丁<span>安装与管理</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
    <small>一次安装，同时支持 Vertex、OpenAI 和自定义中转。转发回执仅确认酒馆发出的档位。</small>
    <small>适用于酒馆 1.13.0–1.19.1。<span data-v-android hidden>安卓本机可在侧栏找 Termux。</span></small>
-   <small data-v-hint hidden>选中 SillyTavern 后点「选择文件夹」。窗口只显示文件夹，无需找 .js 文件。</small>
+   <small data-v-hint hidden>选中 SillyTavern 后点「选择文件夹」。</small>
    <div data-v-path class="patch-path" hidden><span data-v-root>SillyTavern › src › endpoints › backends</span><br><b>chat-completions.js</b></div>
    <small data-v-status role="status"></small>
    <div class="patch-actions">
