@@ -1,6 +1,6 @@
 // The shell command is static. Never interpolate page content, user input,
 // browser URLs, or model output. Pin all three local modules before launch.
-const digest = '27d36dc000378e8b0f29f5491461803e00884a91cd99389e04fd681f6a9e5d7a';
+const digest = 'b945011142409ded7b64ae811dc946c9ffbfdf1a666a310e95dac260fa35b639';
 export function termuxCommand(remove = false) {
     return [
         '(set -e;',
@@ -32,16 +32,26 @@ export function mountTermux(box) {
     const command = box.querySelector('textarea');
     const status = box.querySelector('[data-termux-status]');
     const show = box.querySelector('[data-termux-show]');
+    const install = box.querySelector('[data-termux-copy]');
+    const remove = box.querySelector('[data-termux-remove]');
+    let action = '安装';
     const visible = value => {
         command.hidden = !value;
-        show.textContent = value ? '收起命令' : '查看命令';
+        show.textContent = (value ? '收起' : '查看') + action + '命令';
         show.setAttribute('aria-expanded',String(value));
     };
     command.value = termuxCommand();
     show.onclick = () => visible(command.hidden);
-    box.querySelector('[data-termux-copy]').onclick = async () => {
-        const text = termuxCommand();
+    install.onclick = () => copy(false);
+    remove.onclick = () => copy(true);
+    async function copy(uninstall) {
+        install.disabled = remove.disabled = true;
+        action = uninstall ? '卸载' : '安装';
+        const text = termuxCommand(uninstall);
+        command.setAttribute('aria-label', 'Termux ' + action + '命令');
         command.value = text;
+        visible(!command.hidden);
+        status.textContent = '';
         try {
             await navigator.clipboard.writeText(text);
         } catch {
@@ -51,10 +61,13 @@ export function mountTermux(box) {
             let copied = false;
             try { copied = document.execCommand('copy'); } catch { /* Manual selection remains available. */ }
             if (!copied) {
-                status.textContent = '请长按上方命令，选择全选并复制。';
+                status.textContent = '请长按上方' + action + '命令，选择全选并复制。';
                 return;
             }
+        } finally {
+            install.disabled = remove.disabled = false;
         }
-        status.textContent = '已复制。在 Termux 新会话中粘贴并回车，安装成功后重启酒馆。';
-    };
+        status.textContent = '已复制' + action + '命令。在 Termux 新会话中粘贴并回车，' +
+            (uninstall ? '确认恢复原版后重启酒馆。' : '安装成功后重启酒馆。');
+    }
 }

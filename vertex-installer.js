@@ -178,7 +178,7 @@ export async function findVertexFile(root) {
     throw new InstallError('没找到目标文件，请重新选择酒馆根目录，或按上方路径手动选文件。');
 }
 
-export async function planPatch(file) {
+export async function planPatch(file, { removeOnly = false } = {}) {
     if (file.name !== filename || file.size > 256 * 1024) throw new InstallError('请选酒馆 backends 文件夹里的 chat-completions.js。');
     const before = new TextDecoder('utf-8', { fatal:true, ignoreBOM:true }).decode(await file.arrayBuffer());
     const newline = before.includes('\r\n') ? '\r\n' : '\n';
@@ -191,10 +191,11 @@ export async function planPatch(file) {
         throw new InstallError('文件与已验证的酒馆版本不符，未修改。');
     }
     const {version, row} = match;
-    const uninstall = version === 'current';
+    if (removeOnly && version === 'stock') return { before, after:before, version, uninstall:false };
+    const uninstall = removeOnly || version === 'current';
     if (version !== 'stock') removePatch(lines, version);
     if (!uninstall) addPatch(lines);
-    editOpenAiPatch(lines, uninstall);
+    if (!uninstall || version === 'current') editOpenAiPatch(lines, uninstall);
     const target = await identify(lines.join('\n'));
     if (target?.row !== row || target.version !== (uninstall ? 'stock' : 'current')) {
         throw new InstallError('补丁校验失败，未修改文件。');

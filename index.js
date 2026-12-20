@@ -2,18 +2,18 @@ import { yaml } from '/lib.js';
 import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.2';
 import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.8.2';
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.2';
-import { displayName, mountFloating } from './floating.js?v=2.8.4';
+import { displayName, mountFloating } from './floating.js?v=2.8.5';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.4';
+import { snapshot, historyPanel } from './history.js?v=2.8.5';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.8.4';
+import { copyDiagnosis } from './reports.js?v=2.8.5';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
-import { mountVertexInstaller } from './vertex-installer.js?v=2.8.4';
-import { mountTermux } from './termux.js?v=2.8.4';
+import { mountVertexInstaller } from './vertex-installer.js?v=2.8.5';
+import { mountTermux } from './termux.js?v=2.8.5';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -62,7 +62,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.4', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.5', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -89,7 +89,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.4
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.5
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -172,9 +172,12 @@ panel.innerHTML = `
     <small>一次安装，同时支持 Vertex、OpenAI 和自定义中转。转发回执仅确认酒馆发出的档位。</small>
     <small>适用于酒馆 1.13.0–1.19.1。</small>
     <div data-termux hidden>
-     <div class="line"><b>安卓 · Termux 安装</b><button type="button" data-termux-show aria-expanded="false">查看命令</button></div>
+     <div class="line"><b>安卓 · Termux</b><button type="button" data-termux-show aria-expanded="false">查看安装命令</button></div>
      <textarea hidden readonly aria-label="Termux 安装命令" spellcheck="false" rows="4"></textarea>
-     <div class="patch-actions"><button type="button" class="primary" data-termux-copy>复制安装命令</button></div>
+     <div class="patch-actions">
+      <button type="button" class="primary" data-termux-copy>复制安装命令</button>
+      <button type="button" data-termux-remove>复制卸载命令</button>
+     </div>
      <small data-termux-status role="status">在 Termux 新会话中粘贴并回车，成功后重启酒馆。</small>
      <button type="button" data-termux-other aria-expanded="false">改用文件选择</button>
     </div>
@@ -226,7 +229,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.4</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.5</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">

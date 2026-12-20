@@ -19,13 +19,13 @@ async function checkedRead() {
 async function main(action) {
     if (!['install','remove'].includes(action)) throw new Error('请选择安装或卸载。');
     const {bytes, mode} = await checkedRead();
-    const plan = await planPatch({name:basename(target), size:bytes.length, arrayBuffer:async()=>bytes});
+    const plan = await planPatch({name:basename(target), size:bytes.length, arrayBuffer:async()=>bytes}, {removeOnly:action === 'remove'});
     if (action === 'install' && plan.uninstall) {
         console.log('已安装当前转发补丁，无需重复安装。');
         return;
     }
     if (action === 'remove' && !plan.uninstall) {
-        console.log('未检测到当前联合补丁，原文件未改动。');
+        console.log('已是酒馆原版，无需卸载。');
         return;
     }
     const id = randomUUID();

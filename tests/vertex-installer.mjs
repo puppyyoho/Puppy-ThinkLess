@@ -74,6 +74,9 @@ for (const path of process.argv.slice(2)) {
         const upgrade=await planPatch(file(old.join(newline)));
         assert.equal(upgrade.version,'vertex');
         assert.ok(upgrade.after===plan.after);
+        const removeOld = await planPatch(file(old.join(newline)), {removeOnly:true});
+        assert.equal(removeOld.uninstall,true);
+        assert.ok(removeOld.after===source);
         await assert.rejects(writePatch(target, plan, {}), /备份/);
         assert.equal(saved,source);
         await assert.rejects(writePatch(target, {...plan,after:'invalid'}, storage), /文件已变化/);

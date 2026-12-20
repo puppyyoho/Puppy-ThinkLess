@@ -52,9 +52,16 @@ if (process.argv.length>2) {
         assert.equal((await readdir(backend)).length,previous.length+1);
         assert.match(run('remove'),/已恢复/);
         assert.ok((await readFile(dest)).equals(bytes));
+        const backups = (await readdir(backend)).filter(name=>!previous.includes(name) && !saved.includes(name));
+        assert.equal(backups.length,1);
+        assert.ok((await readFile(join(backend,backups[0]))).equals(after));
+        assert.match(run('remove'),/无需卸载/);
+        assert.ok((await readFile(dest)).equals(bytes));
+        assert.equal((await readdir(backend)).length,previous.length+2);
     }
     await writeFile(dest,'modified');
     run('install',1);
+    run('remove',1);
     assert.equal(await readFile(dest,'utf8'),'modified');
 }
 console.log('PASS: offline command integrity and',process.argv.length-2,'local install/backup/restore fixtures');
