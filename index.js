@@ -2,18 +2,18 @@ import { yaml } from '/lib.js';
 import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.2';
 import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.8.2';
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.2';
-import { displayName, mountFloating } from './floating.js?v=2.8.2';
+import { displayName, mountFloating } from './floating.js?v=2.8.4';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.3';
+import { snapshot, historyPanel } from './history.js?v=2.8.4';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.8.3';
+import { copyDiagnosis } from './reports.js?v=2.8.4';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
-import { mountVertexInstaller } from './vertex-installer.js?v=2.8.2';
-import { mountTermux } from './termux.js?v=2.8.2';
+import { mountVertexInstaller } from './vertex-installer.js?v=2.8.4';
+import { mountTermux } from './termux.js?v=2.8.4';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -62,7 +62,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.2', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.4', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -89,7 +89,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.3
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.4
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -104,53 +104,6 @@ panel.innerHTML = `
    <button type="button" data-page="transport">参数注入方式<span></span>${chevron}</button>
   </div>
   <small data-route-note></small>
-  <details data-vertex-patch hidden>
-   <summary>转发补丁<span>安装与管理</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
-   <small>一次安装，同时支持 Vertex、OpenAI 和自定义中转。转发回执仅确认酒馆发出的档位。</small>
-   <small>适用于酒馆 1.13.0–1.19.1。</small>
-   <div data-termux hidden>
-    <div class="line"><b>安卓 · Termux 安装</b><button type="button" data-termux-show aria-expanded="false">查看命令</button></div>
-    <textarea hidden readonly aria-label="Termux 安装命令" spellcheck="false" rows="4"></textarea>
-    <div class="patch-actions"><button type="button" class="primary" data-termux-copy>复制安装命令</button></div>
-    <small data-termux-status role="status">在 Termux 新会话中粘贴并回车，成功后重启酒馆。</small>
-    <button type="button" data-termux-other aria-expanded="false">改用文件选择</button>
-   </div>
-   <div data-file-install>
-   <small data-v-hint hidden>选中 SillyTavern 后点「选择文件夹」。</small>
-   <div data-v-path class="patch-path" hidden><span data-v-root>SillyTavern › src › endpoints › backends</span><br><b>chat-completions.js</b></div>
-   <small data-v-status role="status"></small>
-   <div class="patch-actions">
-    <button type="button" data-v-folder hidden>选择酒馆文件夹</button>
-    <button type="button" data-v-pick>选择文件安装</button>
-    <label class="patch-import" data-v-import hidden><span>系统选文件 · 生成副本</span><input type="file" data-v-input aria-label="系统选文件生成副本"></label>
-    <button type="button" data-v-cancel hidden>取消</button>
-    <button type="button" data-v-apply hidden></button>
-    <button type="button" data-v-backup hidden>下载上次备份</button>
-   </div>
-   <small data-v-help hidden>没有弹窗？请用独立浏览器打开同一酒馆地址。安卓可试新版 Chrome。</small>
-   </div>
-  </details>
-  <div data-soft>
-   <div data-budget>
-   <div class="line"><label for="pt-count">软目标 <span>Tokens</span></label>
-    <div class="edit"><input id="pt-count" aria-label="自定义软目标" type="number" min="0" max="8192" step="1" inputmode="numeric" data-k="budget">${icon('<path d="m5 15 12-12 4 4-12 12-6 2Z M14 6l4 4"/>',13)}</div>
-   </div>
-   <div class="nums">${[0,128,256].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>
-   <small data-zero>0 仅表示尽量跳过原生思考，不限制预设篇幅。</small>
-   </div>
-   <label class="switch" data-preserve>保护预设可见段落<input type="checkbox" role="switch" data-k="preserve"></label>
-   <div class="line length" data-length>
-    <label for="pt-words">思维链长度目标 <span>字</span></label>
-    <input id="pt-words" type="number" inputmode="numeric" min="0" max="20000" step="1" data-k="words">
-   </div>
-   <div data-tag>
-    <button type="button" data-page="protection">保护强度<span></span>${chevron}</button>
-    <button type="button" data-page="tagMode">标签识别<span></span>${chevron}</button>
-    <small data-protect-note></small>
-    <label class="switch pt-composition">使用内置思维链锁<input type="checkbox" role="switch" data-k="composition" aria-describedby="pt-footer-note"></label>
-    <small id="pt-footer-note"></small>
-   </div>
-  </div>
   <section class="log" aria-label="原生思考统计">
    <div class="line"><h3>思考用量</h3><button data-history></button><span class="phase" role="status" data-phase></span></div>
    <div class="line count"><div><b data-stats>—</b><span data-target></span> <span>tokens</span></div><span data-result></span></div>
@@ -178,6 +131,27 @@ panel.innerHTML = `
    <small data-sent></small><div data-timing></div>
    <small>从发出请求开始计时。首个数据块可能是心跳，酒馆显示以关联的正文区域首次更新估计。无法测量时显示 —。</small>
   </section>
+  <div data-soft>
+   <div data-budget>
+   <div class="line"><label for="pt-count">软目标 <span>Tokens</span></label>
+    <div class="edit"><input id="pt-count" aria-label="自定义软目标" type="number" min="0" max="8192" step="1" inputmode="numeric" data-k="budget">${icon('<path d="m5 15 12-12 4 4-12 12-6 2Z M14 6l4 4"/>',13)}</div>
+   </div>
+   <div class="nums">${[0,128,256].map(n => `<button data-n="${n}">${n}</button>`).join('')}</div>
+   <small data-zero>0 仅表示尽量跳过原生思考，不限制预设篇幅。</small>
+   </div>
+   <label class="switch" data-preserve>保护预设可见段落<input type="checkbox" role="switch" data-k="preserve"></label>
+   <div class="line length" data-length>
+    <label for="pt-words">思维链长度目标 <span>字</span></label>
+    <input id="pt-words" type="number" inputmode="numeric" min="0" max="20000" step="1" data-k="words">
+   </div>
+   <div data-tag>
+    <button type="button" data-page="protection">保护强度<span></span>${chevron}</button>
+    <button type="button" data-page="tagMode">标签识别<span></span>${chevron}</button>
+    <small data-protect-note></small>
+    <label class="switch pt-composition">使用内置思维链锁<input type="checkbox" role="switch" data-k="composition" aria-describedby="pt-footer-note"></label>
+    <small id="pt-footer-note"></small>
+   </div>
+  </div>
   <label class="switch resume">正文停顿 10 秒自动续写<input type="checkbox" role="switch" data-k="resume"></label>
   <small data-resume-note>单聊流式回复最多尝试一次，会额外发起请求。</small>
   <button type="button" data-journal-open class="jr-entry">统计报告<span>陪伴纪念册与成就馆</span>${chevron}</button>
@@ -193,6 +167,33 @@ panel.innerHTML = `
   </button>
   <details data-more-settings>
    <summary>${icon('<path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="18" r="2.2"/>',16)}更多设置${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+   <details data-vertex-patch hidden>
+    <summary>转发补丁<span>安装与管理</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+    <small>一次安装，同时支持 Vertex、OpenAI 和自定义中转。转发回执仅确认酒馆发出的档位。</small>
+    <small>适用于酒馆 1.13.0–1.19.1。</small>
+    <div data-termux hidden>
+     <div class="line"><b>安卓 · Termux 安装</b><button type="button" data-termux-show aria-expanded="false">查看命令</button></div>
+     <textarea hidden readonly aria-label="Termux 安装命令" spellcheck="false" rows="4"></textarea>
+     <div class="patch-actions"><button type="button" class="primary" data-termux-copy>复制安装命令</button></div>
+     <small data-termux-status role="status">在 Termux 新会话中粘贴并回车，成功后重启酒馆。</small>
+     <button type="button" data-termux-other aria-expanded="false">改用文件选择</button>
+    </div>
+    <div data-file-install>
+    <small data-v-hint hidden>选中 SillyTavern 后点「选择文件夹」。</small>
+    <div data-v-path class="patch-path" hidden><span data-v-root>SillyTavern › src › endpoints › backends</span><br><b>chat-completions.js</b></div>
+    <small data-v-status role="status"></small>
+    <small data-v-download role="status" aria-atomic="true"></small>
+    <div class="patch-actions">
+     <button type="button" data-v-folder hidden>选择酒馆文件夹</button>
+     <button type="button" data-v-pick>选择文件安装</button>
+     <label class="patch-import" data-v-import hidden><span>系统选文件 · 生成副本</span><input type="file" data-v-input aria-label="系统选文件生成副本"></label>
+     <button type="button" data-v-cancel hidden>取消</button>
+     <button type="button" data-v-apply hidden></button>
+     <button type="button" data-v-backup hidden>下载上次备份</button>
+    </div>
+    <small data-v-help hidden>没有弹窗？请用独立浏览器打开同一酒馆地址。安卓可试新版 Chrome。</small>
+    </div>
+   </details>
    <div class="size-control">
     <div>
      <div class="line"><label for="pt-size">悬浮球大小</label><output for="pt-size"></output></div>
@@ -225,7 +226,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.3</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.4</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">

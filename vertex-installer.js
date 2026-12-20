@@ -233,14 +233,27 @@ function download(text) {
     const link = document.createElement('a');
     link.href = URL.createObjectURL(new Blob([text], {type:'application/octet-stream'}));
     link.download = filename;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000);
+    try { link.click(); }
+    finally { setTimeout(() => URL.revokeObjectURL(link.href), 30000); }
 }
 
 export function mountVertexInstaller(box) {
     const get = name => box.querySelector('[data-v-' + name + ']');
     const pick = get('pick'), apply = get('apply'), cancel = get('cancel');
     const backup = get('backup'), status = get('status'), input = get('input');
+    const notice = get('download');
+    function downloadCopy(text, kind, next = '') {
+        const title = document.createElement('strong');
+        try {
+            download(text);
+            title.textContent = kind + '已发起下载';
+            notice.replaceChildren(title, '请在浏览器下载列表中确认 ' + filename + ' 是否已保存。' + next);
+        } catch {
+            title.textContent = kind + '未能发起下载';
+            notice.replaceChildren(title, '请换用独立浏览器重试。');
+        }
+        notice.scrollIntoView({block:'nearest'});
+    }
     const folder = get('folder'), hint = get('hint'), path = get('path');
     const fileImport = get('import'), help = get('help');
     const folders = typeof window.showDirectoryPicker === 'function';
@@ -248,10 +261,12 @@ export function mountVertexInstaller(box) {
     let selected, fallback = '';
     const canCheck = !!window.crypto?.subtle;
     function setBusy(busy) {
-        folder.disabled = pick.disabled = input.disabled = busy;
+        folder.disabled = pick.disabled = input.disabled = backup.disabled = busy;
+        if (busy) notice.textContent = '';
     }
     function reset(message = '', showPath = false) {
         selected = null;
+        notice.textContent = '';
         get('root').textContent = 'SillyTavern › src › endpoints › backends';
         status.textContent = message;
         folder.hidden = !folders || !canCheck;
@@ -284,7 +299,6 @@ export function mountVertexInstaller(box) {
             file: '未选到文件。可重试或生成副本。',
             read: '无法读取文件，请检查权限后重新选择。',
             write: '未能完成写入，请检查权限。也可以用系统选文件生成副本。',
-            download: '无法发起下载，请换用独立浏览器。',
         };
         reset(message[stage],true);
     }
@@ -293,6 +307,7 @@ export function mountVertexInstaller(box) {
         const writable = !!handle?.createWritable;
         const action = plan.uninstall ? '卸载' : plan.version === 'stock' ? '安装' : '升级';
         selected = {plan, handle, writable};
+        backup.hidden = true;
         status.textContent = (plan.uninstall ? '已安装联合补丁。卸载会同时移除 Vertex 和 OpenAI 补丁。' :
             plan.version === 'vertex' ? '已安装 Vertex 补丁，可升级并加入 OpenAI 支持。' :
             plan.version === 'stock' ? '已识别酒馆原版。' : '已识别旧补丁。') +
@@ -333,23 +348,25 @@ export function mountVertexInstaller(box) {
         if (!selected) return;
         const {plan, handle, writable} = selected;
         apply.disabled = cancel.disabled = true;
+        if (!writable) {
+            reset('未修改原文件。',true);
+            downloadCopy(plan.after, plan.uninstall ? '原版文件' : '补丁版文件', '保存后请备份并替换原文件，再重启酒馆。');
+            return;
+        }
         try {
-            if (!writable) {
-                download(plan.after);
-                reset('已请求下载副本，未修改原文件。请确认下载成功，备份并替换原文件后重启酒馆。',true);
-                return;
-            }
             await writePatch(handle, plan, localStorage);
             fallback = '';
             reset((plan.uninstall ? '已卸载' : '已安装') + '，文件校验通过。请重启酒馆。');
-        } catch (error) { failed(error,writable?'write':'download'); }
+        } catch (error) { failed(error,'write'); }
     };
     backup.onclick = async () => {
+        setBusy(true);
         try {
             const text = localStorage.getItem(backupKey);
             const plan = await planPatch(new File([text], filename));
-            download(plan.before);
-        } catch { status.textContent = '未找到可用的备份。'; }
+            downloadCopy(plan.before, '备份文件');
+        } catch { notice.textContent = '未找到可用的备份。'; }
+        finally { setBusy(false); }
     };
     reset(!canCheck ? '请在运行酒馆的设备上通过 127.0.0.1 或 HTTPS 打开。'
         : !folders && !picker ? '此浏览器只能生成副本，需手动替换原文件。' : '');

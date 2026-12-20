@@ -339,7 +339,10 @@ export function mountFloating(host, root, journal) {
     const details = find('[data-more-settings]');
     details.addEventListener('toggle', () => {
         place();
-        if (details.open) card.scrollTop = card.scrollHeight;
+        if (details.open) {
+            const top = card.getBoundingClientRect().top + parseFloat(getComputedStyle(card).scrollPaddingTop);
+            card.scrollTop += details.getBoundingClientRect().top - top;
+        }
     });
     new ResizeObserver(place).observe(card);
     window.addEventListener('resize', place);
