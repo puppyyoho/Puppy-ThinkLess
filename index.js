@@ -1,17 +1,17 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.3';
-import { effortFor, effectiveSettings, vertexConfirmed } from './core.js?v=2.8.0-beta.3';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.3';
-import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.3';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.4';
+import { effortFor, effectiveSettings, vertexConfirmed } from './core.js?v=2.8.0-beta.4';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.4';
+import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.4';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.3';
-import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.3';
+import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.4';
+import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.4';
 
-import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.3';
-import { copyDiagnosis } from './reports.js?v=2.8.0-beta.3';
+import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.4';
+import { copyDiagnosis } from './reports.js?v=2.8.0-beta.4';
 
-import { trackActivity } from './activity.js?v=2.8.0-beta.3';
-import { mountJournal } from './journal-view.js?v=2.8.0-beta.3';
+import { trackActivity } from './activity.js?v=2.8.0-beta.4';
+import { mountJournal } from './journal-view.js?v=2.8.0-beta.4';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -60,7 +60,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.3', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.4', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -87,7 +87,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β3
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β4
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -197,7 +197,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.3</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.4</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -341,7 +341,7 @@ function sync() {
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
         s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
         : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
-        : s.mode === 'off' ? '' : vertex ? '请求 '+effort+'。H 系列和转发确认需要新版 Vertex 补丁。'
+        : s.mode === 'off' ? '' : vertex ? '请求 '+effort+'。酒馆支持该模型的思考档位时无需补丁。'
         : native ? '向酒馆请求 '+effort+'，是否转发取决于酒馆和模型。'
         : router ? '请求 '+effort+'，推理摘要沿用酒馆设置。'
         : s.transport === 'google' ? '请求 '+effort+'，需中转支持 extra_body。'+(pure?'':'不请求推理摘要。') : '请求 '+effort+'，需要中转支持。',
@@ -605,8 +605,9 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
 
     // This event has no AbortSignal. Always prepare the request, but don't
     // clear the active chat's UI for another extension's concurrent request.
+    const vertexMenu=data.chat_completion_source==='vertexai' ? document.getElementById('model_vertexai_select') : null;
     if (hasForeground()) {
-        prepare(data, config, yaml);
+        prepare(data, config, yaml, undefined, vertexMenu);
         return;
     }
     sync();
@@ -616,7 +617,7 @@ ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     tagStatus = options.length > 1 ? options.length + ' 个候选' : options.length ? '待确认 ' + options[0] : '待识别';
     showTag();
     if (!picker.hidden && !$p('[data-tag-settings]').hidden) renderCandidates();
-    const note = prepare(data, config, yaml);
+    const note = prepare(data, config, yaml, undefined, vertexMenu);
     $p('[data-status]').textContent = data.model + ' · ' + note;
 });
 

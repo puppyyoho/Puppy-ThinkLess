@@ -1,5 +1,5 @@
 diff --git a/src/endpoints/backends/chat-completions.js b/src/endpoints/backends/chat-completions.js
-index 0d98c77..16c3ea1 100644
+index 0d98c77..00c8b45 100644
 --- a/src/endpoints/backends/chat-completions.js
 +++ b/src/endpoints/backends/chat-completions.js
 @@ -486,6 +486,7 @@ async function sendMakerSuiteRequest(request, response) {
@@ -16,8 +16,8 @@ index 0d98c77..16c3ea1 100644
 
 -        if (isThinkingConfigModel(model)) {
 +        if (puppyGemini4 && request.body.puppy_neon_low === true &&
-+            (reasoningEffort === 'low' || (model === 'gemini-helium' && reasoningEffort === 'minimal'))) {
-+            generationConfig.thinkingConfig = { thinkingLevel: reasoningEffort === 'minimal' ? 'MINIMAL' : 'LOW', includeThoughts: includeReasoning };
++            (reasoningEffort === 'low' || (model === 'gemini-helium' && ['min', 'minimal'].includes(reasoningEffort)))) {
++            generationConfig.thinkingConfig = { thinkingLevel: reasoningEffort === 'low' ? 'LOW' : 'MINIMAL', includeThoughts: includeReasoning };
 +        } else if (isThinkingConfigModel(model)) {
              const thinkingConfig = { includeThoughts: includeReasoning };
 

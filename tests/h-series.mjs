@@ -49,7 +49,7 @@ for (const model of ['gemini-4-neon','gemini-4-carbon','gemini-4-hydrogen','gemi
                 if (route==='openrouter') assert.deepEqual(body,{reasoning:{effort:expected}});
                 if (route==='standard') assert.deepEqual(body,{reasoning_effort:expected});
                 if (route!=='standard') assert.ok(!req.reasoning_effort);
-            } else assert.equal(req.reasoning_effort,expected);
+            } else assert.equal(req.reasoning_effort,source==='vertexai' && expected==='minimal' ? 'min' : expected);
             const once=structuredClone(req);
             prepare(req,cfg,yaml);
             assert.deepEqual(req,once);
@@ -66,6 +66,15 @@ for (const model of ['gemini-4-neon','gemini-4-carbon','gemini-4-hydrogen','gemi
             cases++;
         }
     }
+}
+for (const legacy of [true,false]) {
+    const menu={querySelector:selector=>selector.includes('Gemini 3.7') || !legacy};
+    const d=make('gemini-helium','vertexai');
+    prepare(d,opts,yaml,undefined,menu);
+    assert.equal(d.reasoning_effort,legacy?'minimal':'min');
+    assert.equal(routeOf(d,opts,yaml),'vertex');
+    assert.equal(routeOf({...d,model:'gemini-4-hydrogen'},opts,yaml),'skip');
+    assert.equal(vertexConfirmed({route:'vertex',effort:'minimal'},new Response()),false);
 }
 for (const mode of ['low','soft','direct','preset','prompt','off']) {
     const cfg=normalize({mode,composition:true,tagMode:'manual',protection:'full',words:2000});

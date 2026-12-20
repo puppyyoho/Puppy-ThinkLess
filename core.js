@@ -23,6 +23,15 @@ export function effortFor(model,s) {
     return modelFamily(model)==='Helium' && s.helium!=='low' ? 'minimal' : 'low';
 }
 
+// ST's native Google adapter expects "min". The beta.3 patch on older
+// installations expects "minimal". Never use the menu as proof of delivery.
+export function vertexEffort(effort, menu) {
+    if (effort!=='minimal') return effort;
+    const oldMenu=menu?.querySelector('optgroup[label="Gemini 3.7"]')
+        && !menu.querySelector('optgroup[label="Gemini 4"], optgroup[data-mode="full"] option[value="gemini-helium"]');
+    return oldMenu ? 'minimal' : 'min';
+}
+
 // Resolve per request. Never overwrite a profile's saved protection and footer.
 export function effectiveSettings(s) {
     return s.mode==='params'
@@ -407,7 +416,8 @@ export function routeOf(d, s, yaml) {
     const effort=effortFor(d.model,s);
     if (d.chat_completion_source === 'openai') return d.reasoning_effort === effort ? 'openai' : 'skip';
     if (d.chat_completion_source === 'vertexai') {
-        return d.puppy_neon && d.puppy_neon_low && d.reasoning_effort === effort ? 'vertex' : 'skip';
+        const sent=d.reasoning_effort==='min' ? 'minimal' : d.reasoning_effort;
+        return d.puppy_neon && d.puppy_neon_low && sent===effort ? 'vertex' : 'skip';
     }
     if (d.chat_completion_source === 'openrouter') return d.reasoning_effort === effort ? 'openrouter' : 'skip';
     try {
@@ -426,7 +436,7 @@ export function routeOf(d, s, yaml) {
     } catch { return 'skip'; }
 }
 
-export function prepare(d, s, yaml, effective) {
+export function prepare(d, s, yaml, effective, vertexMenu) {
     if (!matches(d, s) || !['low', 'soft', 'prompt', 'direct', 'preset','params'].includes(s.mode)) return '';
     s=effectiveSettings(s);
     const effort=effortFor(d.model,s);
@@ -444,7 +454,7 @@ export function prepare(d, s, yaml, effective) {
         notes.push('Vertex AI');
         if (low) {
             patch.puppy_neon_low = true;
-            patch.reasoning_effort = effort;
+            patch.reasoning_effort = vertexEffort(effort,vertexMenu);
             notes.push('已请求 '+label+'，转发未确认');
         }
     } else if (d.chat_completion_source === 'openai') {
