@@ -4,7 +4,8 @@ import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.8.
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.2';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.6';
+import { snapshot, historyPanel } from './history.js?v=2.8.7';
+import { renderBattle } from './battle.js?v=2.8.7';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
@@ -62,7 +63,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.6', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.7', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -89,7 +90,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.6
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>预览
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -129,6 +130,7 @@ panel.innerHTML = `
   </div>
   <section id="pt-times" hidden>
    <small data-sent></small><div data-timing></div>
+   <section class="pt-battle" data-battle hidden aria-live="polite"></section>
    <small>从发出请求开始计时。首个数据块可能是心跳，酒馆显示以关联的正文区域首次更新估计。无法测量时显示 —。</small>
   </section>
   <div data-soft>
@@ -224,12 +226,13 @@ panel.innerHTML = `
     </div>
    </div>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
+   <label class="switch">小狗战报<input type="checkbox" role="switch" data-battle-toggle></label>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
    <small data-usage-note>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.6</small>
+    <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.7</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -318,6 +321,14 @@ timingToggle.onclick = () => {
 };
 const guard = stallGuard(() => SillyTavern.getContext(), () => s.resume && s.monitor && s.mode !== 'off');
 let displayed, diagnostic;
+const battle = $p('[data-battle]');
+const battleToggle = $p('[data-battle-toggle]');
+battleToggle.checked = base.battle !== false;
+battleToggle.onchange = () => {
+    base.battle = battleToggle.checked;
+    renderBattle(battle, base.battle && displayed && !active ? diagnostic : null);
+    ctx.saveSettingsDebounced();
+};
 const copy = $p('[data-copy]');
 copy.onclick = () => {
     if (diagnostic) return copyDiagnosis(copy, diagnostic);
@@ -332,7 +343,7 @@ copy.onclick = () => {
 };
 const saveRow = historyPanel(panel, deleted => {
     if (displayed && (deleted == null || deleted === displayed)) reset();
-},()=>connectionFor(context()));
+},()=>connectionFor(context()),()=>battleToggle.checked);
 let options = [];
 let recognized = '';
 let tagStatus = '待识别';
@@ -443,6 +454,7 @@ function reset() {
     ui.state(off ? 'off' : 'idle');
     ui.live(null);
     timings(null);
+    renderBattle(battle, null);
     $p('[data-sent]').textContent = '';
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
     for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
@@ -850,6 +862,7 @@ window.fetch = function(input, init) {
     let finishDisplay;
     try { finishDisplay = observeDisplay(SillyTavern.getContext(), init.signal, r, elapsed); } catch { /* timing is optional */ }
     clearInterval(timer);
+    renderBattle(battle, null);
     draw(r, 0, false);
     timer = setInterval(() => {
         if (id === generation) {
@@ -899,6 +912,7 @@ window.fetch = function(input, init) {
         if (id === generation) {
             diagnostic = row;
             timings(r);
+            if (battleToggle.checked) renderBattle(battle, row);
         }
         saveRow(row);
         activity.complete(reportTicket,row);

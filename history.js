@@ -4,6 +4,7 @@ import { phase, fragmentEstimate, families } from './core.js?v=2.8.2';
 import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.8.2';
 
 import { copyDiagnosis, summarize } from './reports.js?v=2.8.6';
+import { renderBattle } from './battle.js?v=2.8.7';
 
 const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
@@ -47,7 +48,7 @@ function priorHistory() {
     return {rows:rows.slice(0,limit),previous:summarize(rows.slice(limit),beta?.previous || {})};
 }
 
-export function historyPanel(root, onDelete, profile) {
+export function historyPanel(root, onDelete, profile, showBattles = () => true) {
     const find = s => root.querySelector(s);
     const list = find('[data-list]');
     const opener = find('[data-history]');
@@ -142,7 +143,28 @@ export function historyPanel(root, onDelete, profile) {
             const copy = document.createElement('button');
             copy.textContent = '复制诊断';
             copy.onclick = () => copyDiagnosis(copy,row);
-            item.append(copy);
+            const actions = document.createElement('div');
+            actions.className = 'line';
+            actions.append(copy);
+            item.append(actions);
+            if (showBattles()) {
+                const open = document.createElement('button');
+                open.type = 'button';
+                open.textContent = '查看战报';
+                open.setAttribute('aria-expanded','false');
+                const battle = document.createElement('section');
+                battle.className = 'pt-battle';
+                battle.hidden = true;
+                open.onclick = () => {
+                    const expand = battle.hidden;
+                    renderBattle(battle, expand ? row : null);
+                    open.textContent = expand ? '收起战报' : '查看战报';
+                    open.setAttribute('aria-expanded', String(expand));
+                    if (expand) battle.scrollIntoView({block:'nearest'});
+                };
+                actions.prepend(open);
+                item.append(battle);
+            }
             list.append(item);
         }
     }
