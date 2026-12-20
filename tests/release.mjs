@@ -26,7 +26,8 @@ for (const [model, family] of [
 ]) {
     assert.equal(modelFamily(model),family);
     assert.ok(matches({...make(),model}, normalize()));
-    assert.ok(!matches({...make(),model,chat_completion_source:'openai'}, normalize()));
+    assert.ok(matches({...make(),model,chat_completion_source:'openai'}, normalize()));
+    assert.ok(!matches({...make(),model,chat_completion_source:'makersuite'}, normalize()));
     const d = {...make(),model};
     prepare(d,normalize(),yaml);
     assert.equal(d.model,model);

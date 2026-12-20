@@ -63,9 +63,9 @@ export function presetCheck(r, done) {
     return '预设记录 ' + measured + issue;
 }
 
-export const channelName = row => row.vertex ? 'Vertex AI' : row.openrouter ? 'OpenRouter' : 'OpenAI 兼容';
-export const routes = {openrouter:'OpenRouter', standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
-export const modes = { low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
+export const channelName = row => row.vertex ? 'Vertex AI' : row.openai ? 'OpenAI' : row.openrouter ? 'OpenRouter' : 'OpenAI 兼容';
+export const routes = {observe:'未修改请求', openai:'OpenAI · LOW 转发未确认', openrouter:'OpenRouter', standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
+export const modes = { observe:'仅统计', low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
 export const protectionNames = { check:'仅统计', normal:'标准保护', strong:'加强保护', full:'完整保护' };
 
 // Only report on a measured, unambiguous visible section. The caller supplies
@@ -82,10 +82,15 @@ export function fullReport(r, status) {
         passed:status === '已完成' && !!r.closed && r.chars > 0 && r.chars >= r.words};
 }
 export function strategy(row) {
+    if (row.mode === 'observe') {
+        return channelName(row) + ' · ' + modes.observe + '\n' + (row.stream ? '流式' : '非流式');
+    }
     const target = row.target == null ? '' : ' ' + row.target;
     const expected = row.protect ? ' · ' + (protectionNames[row.protection] || '保护') + ' · ' + (row.words || '仅标签') + (row.words ? ' 字' : '') : '';
     const route = (routes[row.route] || '未知') + (row.hintMissing ? ' · 提示词未确认' : '');
-    const channel = row.route === 'vertex' ? route : row.vertex ? 'Vertex ' + route : row.openrouter && row.route !== 'openrouter' ? 'OpenRouter ' + route : route;
+    const channel = row.route === 'vertex' ? route : row.vertex ? 'Vertex ' + route
+        : row.openai && row.route !== 'openai' ? 'OpenAI ' + route
+        : row.openrouter && row.route !== 'openrouter' ? 'OpenRouter ' + route : route;
     return [row.family || '别名',channel,(modes[row.mode] || '') + target].join(' · ')
         + '\n' + (row.stream ? '流式' : '非流式') + expected + (row.composition ? ' · 内置思维链锁' : '');
 }

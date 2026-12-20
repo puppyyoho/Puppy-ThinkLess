@@ -1,9 +1,9 @@
-import { fingerprint } from './profiles.js?v=2.7.0';
-import { showAdvice } from './advice.js?v=2.7.0';
-import { phase, fragmentEstimate } from './core.js?v=2.7.0';
-import { channelName, renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.7.0';
+import { fingerprint } from './profiles.js?v=2.7.1';
+import { showAdvice } from './advice.js?v=2.7.1';
+import { phase, fragmentEstimate } from './core.js?v=2.7.1';
+import { channelName, renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.7.1';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.7.0';
+import { copyDiagnosis, summarize } from './reports.js?v=2.7.1';
 
 const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
@@ -14,7 +14,7 @@ export function snapshot(r, duration) {
     return {
         profileId:r.profileId, channelId:r.channelId,
         tagId:r.protect ? fingerprint(r.tagMode==='manual' ? r.tagName : 'auto:'+JSON.stringify(r.tagOptions || [])) : undefined,
-        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openrouter: !!r.openrouter, status: phase(r, true),
+        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openai: !!r.openai, openrouter: !!r.openrouter, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
@@ -121,7 +121,7 @@ export function historyPanel(root, onDelete, profile) {
             const parts = [];
             if (row.family) parts.push(row.family);
             if (row.route) parts.push(routes[row.route]);
-            if (row.protect && row.protection) parts.push(protectionNames[row.protection]);
+            if (row.mode !== 'observe' && row.protect && row.protection) parts.push(protectionNames[row.protection]);
             if (row.composition) parts.push('内置思维链锁');
             if (row.hintMissing) parts.push('提示词未确认');
             if (row.first == null && row.localAt != null) parts.push('酒馆出字约 ' + sec(row.localAt));

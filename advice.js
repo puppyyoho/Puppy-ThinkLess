@@ -1,8 +1,8 @@
-import { channelName, groups, routes, time } from './insights.js?v=2.7.0';
+import { channelName, groups, routes, time } from './insights.js?v=2.7.1';
 
 export function advise(rows,profile) {
     if (!profile?.id) return [];
-    const recent = rows.filter(r=>r.profileId===profile.id && r.protect && r.words>0 && r.route && r.route!=='skip' &&
+    const recent = rows.filter(r=>r.mode!=='observe' && r.profileId===profile.id && r.protect && r.words>0 && r.route && r.route!=='skip' &&
         !r.hintMissing && ['已完成','达到输出上限'].includes(r.status));
     const last = recent[0];
     if (!last) return [];
@@ -17,7 +17,7 @@ export function channels(rows) {
     for (const row of rows) {
         if (!row.channelId) continue;
         const key=row.channelId;
-        if (!map.has(key)) map.set(key,{key,vertex:row.vertex,openrouter:row.openrouter,routes:new Map(),count:0,ok:0,stream:0,thoughts:0,usage:0});
+        if (!map.has(key)) map.set(key,{key,vertex:row.vertex,openai:row.openai,openrouter:row.openrouter,routes:new Map(),count:0,ok:0,stream:0,thoughts:0,usage:0});
         const entry=map.get(key);
         entry.count++;
         const route=row.route;

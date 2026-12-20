@@ -1,4 +1,4 @@
-import { isOpenRouter, normalize, parseTagName } from './core.js?v=2.7.0';
+import { isOpenRouter, normalize, parseTagName } from './core.js?v=2.7.1';
 
 // Auto-continue, monitoring and custom model matching are always global.
 const fields = ['mode','transport','budget','preserve','words','protection','tagMode','tagName','composition','usage'];
@@ -48,13 +48,15 @@ export function connectionFor(ctx, request) {
     const cfg = ctx.chatCompletionSettings ?? {};
     const source = request?.chat_completion_source ?? cfg.chat_completion_source;
     const preset = cfg.preset_settings_openai;
-    if (!['custom','vertexai','openrouter'].includes(source)) return;
+    if (!['custom','openai','vertexai','openrouter'].includes(source)) return;
     const vertex = source === 'vertexai';
+    const openai = source === 'openai';
     const nativeRouter = source === 'openrouter';
-    const address = request?.custom_url ?? cfg.custom_url;
+    const address = openai ? (request ? request.reverse_proxy : cfg.reverse_proxy) : request?.custom_url ?? cfg.custom_url;
     const openrouter = isOpenRouter({chat_completion_source:source, custom_url:address});
-    const selected = vertex ? cfg.vertexai_model : nativeRouter ? cfg.openrouter_model : cfg.custom_model;
-    const model = (request?.model ?? selected ?? ctx.getChatCompletionModel?.() ?? '').trim();
+    const selected = vertex ? cfg.vertexai_model : nativeRouter ? cfg.openrouter_model : openai ? cfg.openai_model : cfg.custom_model;
+    const raw = request ? request.model : selected ?? ctx.getChatCompletionModel?.();
+    const model = typeof raw === 'string' ? raw.trim() : '';
     if (nativeRouter && model === 'OR_Website') return;
     if (!model) return;
     let channel = '';
@@ -66,8 +68,8 @@ export function connectionFor(ctx, request) {
         } catch { return; }
     }
     const channelId = fingerprint(JSON.stringify([source,channel]));
-    if (!preset) return {channelId,vertex,openrouter};
-    return {channelId,id:fingerprint(JSON.stringify([preset,source,model,channel])),preset,model,vertex,openrouter};
+    if (!preset) return {channelId,vertex,openrouter,openai};
+    return {channelId,id:fingerprint(JSON.stringify([preset,source,model,channel])),preset,model,vertex,openrouter,openai};
 }
 
 export function createMemory(base) {

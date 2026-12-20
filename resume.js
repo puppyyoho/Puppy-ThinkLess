@@ -56,12 +56,14 @@ export function stallGuard(context, enabled, doc = document) {
         const charId = c.characterId;
         const source = d.chat_completion_source;
         const model = d.model;
-        const server = c.chatCompletionSettings.custom_url;
+        const endpoint = source === 'openai' ? 'reverse_proxy' : 'custom_url';
+        const server = c.chatCompletionSettings[endpoint];
+        if (source === 'openai' && (d.reverse_proxy || '') !== (server || '')) return;
         const same = now => enabled() && revision === startRev && now.chatId === chatId &&
             now.characterId === charId && now.groupId == null && now.mainApi === 'openai' &&
             now.chatCompletionSettings?.chat_completion_source === source &&
             now.getChatCompletionModel?.() === model &&
-            (source !== 'custom' || now.chatCompletionSettings.custom_url === server);
+            (!['custom','openai'].includes(source) || now.chatCompletionSettings[endpoint] === server);
         const ready = () => {
             const button = doc.querySelector('#option_continue');
             return button && !button.disabled && !doc.querySelector('#send_textarea')?.value?.trim() &&

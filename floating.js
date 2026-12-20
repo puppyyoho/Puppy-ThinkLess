@@ -1,7 +1,7 @@
-import { closet } from './closet.js?v=2.7.0';
-import { mountSayings } from './sayings.js?v=2.7.0';
+import { closet } from './closet.js?v=2.7.1';
+import { mountSayings } from './sayings.js?v=2.7.1';
 
-export const displayName = 'Puppy ThinkLess · 嘎嘎烧烤';
+export const displayName = '嘎嘎烧烤 · Puppy ThinkLess';
 
 const palettes = [
     ['berry', '莓果粉', 'M0 32Q20 15 44 30T100 23', 'M0 36Q14 26 40 37T100 32'],

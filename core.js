@@ -26,9 +26,27 @@ export function isOpenRouter(data) {
 }
 
 export function matches(data, settings) {
-    if (!['custom','vertexai','openrouter'].includes(data?.chat_completion_source) || typeof data.model !== 'string') return false;
+    if (!['custom','openai','vertexai','openrouter'].includes(data?.chat_completion_source) || typeof data.model !== 'string') return false;
     const id = data.model.trim().toLowerCase();
-    return Boolean(id) && (id === settings.alias.trim().toLowerCase() || !!modelFamily(id));
+    return Boolean(id) && (id === settings.alias?.trim().toLowerCase() || !!modelFamily(id));
+}
+
+// Statistics have a wider scope than request modification. "observe" is
+// derived for one request only, never stored as the user's selected mode.
+export function requestSettings(data, s, yaml) {
+    if (s.mode === 'off') return;
+    const source = data?.chat_completion_source;
+    if (!['openai','custom'].includes(source)) return matches(data,s) ? s : undefined;
+    let control = matches(data,s);
+    if (control && source === 'custom' && data.custom_include_body) {
+        try {
+            const body = parseBody(data.custom_include_body,yaml);
+            if (Object.hasOwn(body,'model') && body.model !== data.model) control = false;
+        } catch { control = false; }
+    }
+    if (control) return s;
+    if (!s.monitor || data.json_schema || ['quiet','impersonate'].includes(data.type)) return;
+    return {...s,mode:'observe',protection:'check',usage:false,resume:false,composition:false};
 }
 
 const tagPattern = /^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u;
@@ -363,7 +381,9 @@ function routerConflict({reasoning = {}, ...rest}) {
 
 // Classify only what ST is about to send. Never infer the upstream result.
 export function routeOf(d, s, yaml) {
+    if (s.mode === 'observe') return 'observe';
     if (s.mode === 'prompt' || s.mode === 'preset') return 'prompt';
+    if (d.chat_completion_source === 'openai') return d.reasoning_effort === 'low' ? 'openai' : 'skip';
     if (d.chat_completion_source === 'vertexai') {
         return d.puppy_neon && d.puppy_neon_low && d.reasoning_effort === 'low' ? 'vertex' : 'skip';
     }
@@ -401,6 +421,13 @@ export function prepare(d, s, yaml, effective) {
             patch.puppy_neon_low = true;
             patch.reasoning_effort = 'low';
             notes.push('请求 LOW · 需后端支持');
+        }
+    } else if (d.chat_completion_source === 'openai') {
+        // Native OpenAI ignores custom YAML and can filter effort by model.
+        notes.push('OpenAI');
+        if (low) {
+            patch.reasoning_effort = 'low';
+            notes.push('已请求 LOW，转发未确认');
         }
     } else if (d.chat_completion_source === 'openrouter') {
         // ST maps this field to reasoning.effort and include_reasoning to
@@ -778,7 +805,7 @@ export function compare(r, done) {
         if (r.statsLost) return '未读取到思考用量';
         if (r.failure || r.error) return '统计不可用';
         if (r.total != null || r.candidates != null) return '未返回思考分项';
-        return r.stream && !r.vertex && !r.openrouter && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
+        return r.stream && !r.vertex && !r.openrouter && !r.openai && r.mode !== 'observe' && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
     }
     if (!done) return '接口已回传用量';
     if (r.resumeState || r.failure || r.error || r.statsLost || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';

@@ -1,12 +1,12 @@
 {
-    "display_name": "Puppy ThinkLess · 嘎嘎烧烤",
+    "display_name": "嘎嘎烧烤 · Puppy ThinkLess",
     "loading_order": 190,
     "requires": [],
     "optional": [],
     "js": "index.js",
     "css": "",
     "author": "Puppy",
-    "version": "2.7.0",
+    "version": "2.7.1",
     "auto_update": true,
     "homePage": "https://github.com/puppyyoho/Puppy-ThinkLess"
 }

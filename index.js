@@ -1,16 +1,16 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.7.0';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.7.0';
-import { displayName, mountFloating } from './floating.js?v=2.7.0';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.7.1';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.7.1';
+import { displayName, mountFloating } from './floating.js?v=2.7.1';
 
-import { snapshot, historyPanel } from './history.js?v=2.7.0';
-import { stallGuard, trackOutput } from './resume.js?v=2.7.0';
+import { snapshot, historyPanel } from './history.js?v=2.7.1';
+import { stallGuard, trackOutput } from './resume.js?v=2.7.1';
 
-import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.7.0';
-import { copyDiagnosis } from './reports.js?v=2.7.0';
+import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.7.1';
+import { copyDiagnosis } from './reports.js?v=2.7.1';
 
-import { trackActivity } from './activity.js?v=2.7.0';
-import { mountJournal } from './journal-view.js?v=2.7.0';
+import { trackActivity } from './activity.js?v=2.7.1';
+import { mountJournal } from './journal-view.js?v=2.7.1';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -54,7 +54,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.7.0', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.7.1', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -81,7 +81,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.7.0
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.7.1
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -186,11 +186,11 @@ panel.innerHTML = `
    </div>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
-   <small>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
+   <small data-usage-note>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / OpenRouter / Vertex AI · v2.7.0</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.7.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -263,9 +263,10 @@ copy.onclick = () => {
     if (diagnostic) return copyDiagnosis(copy, diagnostic);
     const cfg = context().chatCompletionSettings ?? {};
     const profile = profileFor(context());
+    const passive = observeOnly(cfg);
     copyDiagnosis(copy, {
-        idle:true, openrouter:isOpenRouter(cfg), family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
-        mode:s.mode, monitor:s.monitor, transport:s.transport, protect:s.preserve, protection:s.protection,
+        idle:true, openai:cfg.chat_completion_source === 'openai', openrouter:isOpenRouter(cfg), family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
+        mode:passive ? 'observe' : s.mode, monitor:s.monitor, transport:s.transport, protect:s.preserve, protection:passive ? 'check' : s.protection,
     });
 };
 const saveRow = historyPanel(panel, deleted => {
@@ -297,27 +298,38 @@ function showProfile() {
         : '选择聊天补全预设和模型后，可分别记住设置。';
     forget.hidden = !memory.saved;
 }
+function observeOnly(cfg) {
+    const source = cfg?.chat_completion_source;
+    if (!['openai','custom'].includes(source)) return false;
+    const model = source === 'openai' ? cfg.openai_model : cfg.custom_model;
+    const data = {chat_completion_source:source, model, custom_include_body:cfg.custom_include_body};
+    return requestSettings(data,{...s,monitor:true},yaml)?.mode === 'observe';
+}
 function sync() {
     showProfile();
     showTag();
     const cfg = context().chatCompletionSettings;
     const vertex = cfg?.chat_completion_source === 'vertexai';
     const router = isOpenRouter(cfg);
+    const native = cfg?.chat_completion_source === 'openai';
+    const passive = observeOnly(cfg);
     const budget = ['soft','prompt'].includes(s.mode);
-    $p('[data-page=mode] span').textContent = modes.find(([k])=>k===s.mode)[1];
+    $p('[data-page=mode]').disabled = passive;
+    $p('[data-page=mode] span').textContent = passive ? (s.monitor ? '仅统计' : '统计已关闭') : modes.find(([k])=>k===s.mode)[1];
     const route = $p('[data-page=transport]');
-    route.hidden = ['off','prompt','preset'].includes(s.mode);
-    route.disabled = vertex || router;
-    route.querySelector('span').textContent = vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
-    $p('[data-route-note]').textContent = [
+    route.hidden = passive || ['off','prompt','preset'].includes(s.mode);
+    route.disabled = native || vertex || router;
+    route.querySelector('span').textContent = native ? 'OpenAI 原生' : vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
+    $p('[data-route-note]').textContent = passive ? '当前模型仅支持统计。可在「更多设置」中开关统计或指定额外模型 ID。' : [
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
         s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
         : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
         : s.mode === 'off' ? '' : vertex ? '使用 Vertex 原生通道，旧版后端需要配套补丁。'
+        : native ? '向酒馆请求 LOW，是否转发取决于酒馆和模型。'
         : router ? '请求 LOW，推理摘要沿用酒馆设置。'
         : s.transport === 'google' ? '需中转支持 extra_body。关闭推理摘要，仍会有原生思考。' : '',
     ].filter(Boolean).join(' ');
-    $p('[data-soft]').hidden = s.mode === 'off';
+    $p('[data-soft]').hidden = passive || s.mode === 'off';
     $p('[data-budget]').hidden = !budget;
     $p('[data-length]').hidden = !s.preserve;
     $p('[data-tag]').hidden = !s.preserve;
@@ -326,9 +338,9 @@ function sync() {
         : s.words === 0 ? '仅保留预设原有篇幅，不追加字数。'
         : s.protection === 'full' ? '预设要求更多字数时，采用更高的目标。' : '按预设调整本轮目标，同名分段合计字数。';
     $p('[data-zero]').hidden = s.budget !== 0;
-    $p('[data-option]').hidden = !s.monitor || s.mode === 'off' || vertex || router;
-    $p('.resume').hidden = !s.monitor || s.mode === 'off';
-    $p('[data-resume-note]').hidden = !s.resume || !s.monitor || s.mode === 'off';
+    $p('[data-usage-note]').hidden = $p('[data-option]').hidden = passive || native || !s.monitor || s.mode === 'off' || vertex || router;
+    $p('.resume').hidden = passive || !s.monitor || s.mode === 'off';
+    $p('[data-resume-note]').hidden = passive || !s.resume || !s.monitor || s.mode === 'off';
     for (const field of panel.querySelectorAll('[data-k]')) {
         if (field.type === 'checkbox') field.checked = s[field.dataset.k];
         else field.value = s[field.dataset.k];
@@ -358,7 +370,7 @@ function reset() {
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
     for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
     for (const k of ['result','extra','status','preset','estimate']) $p('[data-'+k+']').textContent = '';
-    const budget = ['soft','prompt'].includes(s.mode);
+    const budget = ['soft','prompt'].includes(s.mode) && !observeOnly(context().chatCompletionSettings);
     $p('[data-target]').textContent = budget ? ' / ' + s.budget : '';
     $p('[data-bar]').style.width = '0%';
     $p('[data-length-report]').hidden = true;
@@ -549,7 +561,7 @@ for (const event of ['CHATCOMPLETION_SOURCE_CHANGED','CHATCOMPLETION_MODEL_CHANG
     if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => { refreshProfile(); sync(); });
 }
 document.addEventListener('change', event => {
-    if (['custom_model_id','custom_api_url_text','vertexai_region','model_vertexai_select','model_openrouter_select'].includes(event.target.id)) refreshProfile();
+    if (['model_openai_select','custom_model_id','custom_api_url_text','vertexai_region','model_vertexai_select','model_openrouter_select'].includes(event.target.id)) refreshProfile();
 });
 for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']) {
     if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => {
@@ -563,10 +575,14 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
 }
 
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
-    if (!matches(data, s)) return;
+    const config = requestSettings(data, base.independent ? memory.resolve(profileFor(context(),data)) : s, yaml);
+    if (!config) return;
     if (!hasForeground()) refreshProfile();
-    const config = base.independent ? memory.resolve(profileFor(context(),data)) : s;
-    if (config.mode === 'off') return;
+    if (config.mode === 'observe') {
+        if (!hasForeground()) sync();
+        return;
+    }
+
     // This event has no AbortSignal. Always prepare the request, but don't
     // clear the active chat's UI for another extension's concurrent request.
     if (hasForeground()) {
@@ -694,26 +710,30 @@ const previous = window.fetch;
 window.fetch = function(input, init) {
     let r, check, progress, proc, routeLabel, reportTicket;
     try {
-        if (s.monitor && (base.independent || s.mode !== 'off') && typeof init?.body === 'string' && init.method === 'POST') {
-            const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+        if (s.monitor && (base.independent || s.mode !== 'off') && typeof init?.body === 'string' && init.method?.toUpperCase() === 'POST') {
+            const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href);
             if (url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate') {
                 const d = JSON.parse(init.body);
                 const profile = connectionFor(context(),d);
-                const s = base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view;
+                const s = requestSettings(d, base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view, yaml);
                 const background = hasForeground() && (init.signal !== foregroundSignal || d.type === 'quiet');
-                if (s.mode !== 'off' && matches(d, s) && !background) {
+                if (s?.monitor && !background) {
+                    const passive = s.mode === 'observe';
                     const effective = withPresetMinimum(s,d.messages,d.type);
-                    const {hint, sent, controlSent,footerSent} = inspectHints(d.messages,effective);
+                    const {hint, sent, controlSent,footerSent} = passive ? {} : inspectHints(d.messages,effective);
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         profileId:profile?.id, channelId:profile?.channelId,
-                        mode: s.mode, family: modelFamily(d.model), openrouter:isOpenRouter(d), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
+                        mode: s.mode, family: passive ? undefined : modelFamily(d.model),
+                        openai:d.chat_completion_source === 'openai', openrouter:isOpenRouter(d), vertex: d.chat_completion_source === 'vertexai',
+                        requested: d.chat_completion_source === 'custom' && !isOpenRouter(d) && d.stream && s.usage,
                         outputChars: 0, hintSent:!!(hint && sent), outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
                         tagMode:s.tagMode, tagOptions:tagCandidates(d.messages,compositionEnabled(s)),
                         composition:footerSent,
                         protection:s.protection, words: s.preserve ? effective.words : 0,
                         target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
                     routeLabel = routes[r.route];
+                    if (passive) $p('[data-status]').textContent = channelName(r) + ' · 仅统计 · 未修改请求';
                     if (r.route === 'skip' || (hint && !sent)) {
                         const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
                         const notes = $p('[data-status]').textContent.split(' · ').slice(1)
@@ -723,7 +743,7 @@ window.fetch = function(input, init) {
                     }
                     if (hint && !sent) r.hintMissing = true;
                     reportTicket = activity.begin(d);
-                    check = guard.arm(r, d, init.signal);
+                    if (!passive) check = guard.arm(r, d, init.signal);
                     if (r.stream) progress = trackOutput(() => SillyTavern.getContext(), init.signal);
                     if (progress) proc = SillyTavern.getContext().streamingProcessor;
                 }
@@ -735,10 +755,10 @@ window.fetch = function(input, init) {
     const id = ++generation;
     active = true;
     foregroundSignal = proc ? init.signal : undefined;
-    const modeName = modes.find(([k])=>k===r.mode)?.[1];
+    const modeName = r.mode === 'observe' ? '仅统计' : modes.find(([k])=>k===r.mode)?.[1];
     $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
         + ' · ' + routeLabel + (r.stream ? ' · 流式' : ' · 非流式')
-        + (r.protect ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '')
+        + (r.protect && r.mode !== 'observe' ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '')
         + (r.composition ? ' · 内置思维链锁' : '');
     const start = performance.now();
     const elapsed = () => (performance.now() - start) / 1000;
