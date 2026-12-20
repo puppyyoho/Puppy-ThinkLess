@@ -2,18 +2,18 @@ import { yaml } from '/lib.js';
 import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.2';
 import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.8.2';
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.2';
-import { displayName, mountFloating } from './floating.js?v=2.8.5';
+import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.5';
+import { snapshot, historyPanel } from './history.js?v=2.8.6';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.8.5';
+import { copyDiagnosis } from './reports.js?v=2.8.6';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
-import { mountVertexInstaller } from './vertex-installer.js?v=2.8.5';
-import { mountTermux } from './termux.js?v=2.8.5';
+import { mountVertexInstaller } from './vertex-installer.js?v=2.8.6';
+import { mountTermux } from './termux.js?v=2.8.6';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -62,7 +62,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.5', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.6', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -89,7 +89,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.5
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.6
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -168,8 +168,8 @@ panel.innerHTML = `
   <details data-more-settings>
    <summary>${icon('<path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="18" r="2.2"/>',16)}更多设置${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
    <details data-vertex-patch hidden>
-    <summary>转发补丁<span>安装与管理</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
-    <small>一次安装，同时支持 Vertex、OpenAI 和自定义中转。转发回执仅确认酒馆发出的档位。</small>
+    <summary>转发补丁<span data-patch-state role="status">待验证</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+    <small data-patch-note></small>
     <small>适用于酒馆 1.13.0–1.19.1。</small>
     <div data-termux hidden>
      <div class="line"><b>安卓 · Termux</b><button type="button" data-termux-show aria-expanded="false">查看安装命令</button></div>
@@ -229,7 +229,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.5</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.6</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -287,7 +287,26 @@ if (upgrade) ctx.saveSettingsDebounced();
 const journal = mountJournal(panel,activity,context,base.reportId);
 const ui = mountFloating(host, panel,journal);
 const timings = mountTimings(panel);
-mountVertexInstaller($p('[data-vertex-patch]'));
+// Only runtime receipts from this page count. A copied command or a saved file
+// does not tell us which backend is running.
+const patchReceipts = new Map();
+const patchState = $p('[data-patch-state]');
+const patchNote = $p('[data-patch-note]');
+let patchSource, patchPassive;
+function showPatchState() {
+    const receipt = patchReceipts.get(patchSource);
+    patchState.textContent = receipt ? '已检测到补丁' : '待验证';
+    patchState.dataset.receipt = receipt || '';
+    patchNote.textContent = receipt === 'sent' ? '已收到当前渠道的转发回执，无需重复安装。'
+        : receipt === 'skip' ? '补丁已响应，本次参数未匹配，请检查注入方式。'
+        : !s.monitor ? '开启「读取用量统计」后，可在聊天时验证补丁。'
+        : patchPassive || ['off','prompt','preset'].includes(s.mode) ? '当前配置不发送思考档位，无法验证补丁。'
+        : '重启酒馆后正常聊天，收到补丁回执即可确认。';
+}
+mountVertexInstaller($p('[data-vertex-patch]'), () => {
+    patchReceipts.clear();
+    showPatchState();
+});
 mountTermux($p('[data-termux]'));
 const timingToggle = $p('[data-times-toggle]');
 timingToggle.onclick = () => {
@@ -358,6 +377,9 @@ function sync() {
     const native = cfg?.chat_completion_source === 'openai';
     $p('[data-vertex-patch]').hidden = router || !(vertex || native || cfg?.chat_completion_source==='custom');
     const passive = observeOnly(cfg);
+    patchSource = cfg?.chat_completion_source;
+    patchPassive = passive;
+    showPatchState();
     const pure=s.mode==='params';
     const model=vertex ? cfg.vertexai_model : native ? cfg.openai_model
         : cfg?.chat_completion_source==='openrouter' ? cfg.openrouter_model : cfg?.custom_model;
@@ -840,6 +862,11 @@ window.fetch = function(input, init) {
     request.then(async response => {
         r.headersAt = elapsed();
         const result=forwardingResult(r,response);
+        if (id === generation && response.ok && !r.openrouter && (r.route === 'vertex' || r.openaiMarked)) {
+            const source = r.vertex ? 'vertexai' : r.openai ? 'openai' : 'custom';
+            patchReceipts.set(source, result);
+            if (source === patchSource) showPatchState();
+        }
         if (result) {
             r.forwarded=result==='sent';
             r.forwardSkipped=result==='skip';

@@ -1,6 +1,6 @@
 // The shell command is static. Never interpolate page content, user input,
 // browser URLs, or model output. Pin all three local modules before launch.
-const digest = 'b945011142409ded7b64ae811dc946c9ffbfdf1a666a310e95dac260fa35b639';
+const digest = '976938c69fcbe87959fe8a284bf8ee07995dda3cb165f422803358e4ee498ab4';
 export function termuxCommand(remove = false) {
     return [
         '(set -e;',

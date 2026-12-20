@@ -238,7 +238,7 @@ function download(text) {
     finally { setTimeout(() => URL.revokeObjectURL(link.href), 30000); }
 }
 
-export function mountVertexInstaller(box) {
+export function mountVertexInstaller(box, onWritten = () => {}) {
     const get = name => box.querySelector('[data-v-' + name + ']');
     const pick = get('pick'), apply = get('apply'), cancel = get('cancel');
     const backup = get('backup'), status = get('status'), input = get('input');
@@ -358,6 +358,7 @@ export function mountVertexInstaller(box) {
             await writePatch(handle, plan, localStorage);
             fallback = '';
             reset((plan.uninstall ? '已卸载' : '已安装') + '，文件校验通过。请重启酒馆。');
+            onWritten();
         } catch (error) { failed(error,'write'); }
     };
     backup.onclick = async () => {

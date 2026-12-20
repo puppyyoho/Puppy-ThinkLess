@@ -307,6 +307,10 @@
 :host [data-vertex-patch][open] { padding-bottom:0; }
 :host [data-vertex-patch] summary { min-height:40px; font-weight:600; }
 :host [data-vertex-patch] summary span { margin-left:auto; font-size:12px; color:var(--main); }
+:host [data-vertex-patch] [data-patch-state] { display:inline-flex; gap:6px; align-items:center; color:var(--muted); }
+:host [data-patch-state]::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+:host [data-vertex-patch] [data-receipt="sent"] { color:var(--success); }
+:host [data-vertex-patch] [data-receipt="skip"] { color:var(--danger); }
 :host [data-vertex-patch] summary svg:last-child { margin-left:0; }
 :host [data-vertex-patch] small { margin-top:9px; }
 :host .patch-path { margin-top:8px; font-size:12px; line-height:1.65; color:var(--muted); overflow-wrap:anywhere; }
