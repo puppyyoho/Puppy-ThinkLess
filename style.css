@@ -338,7 +338,7 @@
 :host .pt-battle { margin:10px 0 6px; padding:12px 13px; border:1px solid var(--line); border-radius:13px; background:linear-gradient(140deg,var(--raised),var(--paper)); }
 :host .pt-battle .line { color:var(--main); font-size:14px; flex-wrap:wrap; }
 :host .pt-battle .line span { border-radius:20px; padding:3px 9px; color:var(--main); background:var(--button); font-size:11px; font-weight:600; }
-:host .pt-battle-puppy { width:34px; height:34px; margin-left:auto; flex:0 0 34px; object-fit:cover; object-position:center; border:1px solid var(--line); border-radius:50%; background:var(--paper); }
+:host .pt-battle-puppy { width:38px; height:38px; margin-left:auto; flex:0 0 38px; object-fit:contain; object-position:center; background:transparent; }
 :host .pt-battle p { margin:7px 0 0; color:var(--ink); font-size:13px; line-height:1.75; text-wrap:pretty; overflow-wrap:anywhere; }
 :host [data-timing] { display:grid; grid-template-columns: repeat(2,1fr); gap: 6px; margin: 8px 0; }
 :host [data-timing] div { background: var(--paper); color: var(--muted); padding: 6px 9px; border-radius: 9px; font-size:12px; }
