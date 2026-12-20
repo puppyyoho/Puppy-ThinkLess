@@ -1,18 +1,18 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.6';
-import { effortFor, effectiveSettings, vertexConfirmed } from './core.js?v=2.8.0-beta.6';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.6';
-import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.6';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.7';
+import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.8.0-beta.7';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.7';
+import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.7';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.6';
-import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.6';
+import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.7';
+import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.7';
 
-import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.6';
-import { copyDiagnosis } from './reports.js?v=2.8.0-beta.6';
+import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.7';
+import { copyDiagnosis } from './reports.js?v=2.8.0-beta.7';
 
-import { trackActivity } from './activity.js?v=2.8.0-beta.6';
-import { mountJournal } from './journal-view.js?v=2.8.0-beta.6';
-import { mountVertexInstaller } from './vertex-installer.js?v=2.8.0-beta.6';
+import { trackActivity } from './activity.js?v=2.8.0-beta.7';
+import { mountJournal } from './journal-view.js?v=2.8.0-beta.7';
+import { mountVertexInstaller } from './vertex-installer.js?v=2.8.0-beta.7';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -61,7 +61,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.6', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.7', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -88,7 +88,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β6
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β7
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -104,10 +104,11 @@ panel.innerHTML = `
   </div>
   <small data-route-note></small>
   <details data-vertex-patch hidden>
-   <summary>Vertex 补丁<span>安装与管理</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+   <summary>转发补丁<span>安装与管理</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+   <small>一次安装，同时支持 Vertex、OpenAI 和自定义中转。转发回执仅确认酒馆发出的档位。</small>
    <small>适用于酒馆 1.13.0–1.19.1。<span data-v-android hidden>安卓本机可在侧栏找 Termux。</span></small>
-   <small data-v-hint hidden>选择包含 server.js 和 src 的酒馆根目录即可。</small>
-   <div data-v-path class="patch-path" hidden><span data-v-root>SillyTavern</span> › src › endpoints › backends<br><b>chat-completions.js</b></div>
+   <small data-v-hint hidden>选中 SillyTavern 后点「选择文件夹」。窗口只显示文件夹，无需找 .js 文件。</small>
+   <div data-v-path class="patch-path" hidden><span data-v-root>SillyTavern › src › endpoints › backends</span><br><b>chat-completions.js</b></div>
    <small data-v-status role="status"></small>
    <div class="patch-actions">
     <input type="file" data-v-input hidden>
@@ -213,7 +214,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.6</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.7</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -291,7 +292,7 @@ copy.onclick = () => {
     const activeConfig=effectiveSettings(s);
     copyDiagnosis(copy, {
         idle:true, openai:cfg.chat_completion_source === 'openai', openrouter:isOpenRouter(cfg), family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
-        mode:passive ? 'observe' : s.mode, monitor:s.monitor, transport:s.transport, protect:activeConfig.preserve, protection:passive ? 'check' : activeConfig.protection,
+        mode:passive ? 'observe' : s.mode, monitor:s.monitor, transport:s.transport, openaiTransport:s.openaiTransport, protect:activeConfig.preserve, protection:passive ? 'check' : activeConfig.protection,
     });
 };
 const saveRow = historyPanel(panel, deleted => {
@@ -337,9 +338,9 @@ function sync() {
     showTag();
     const cfg = context().chatCompletionSettings;
     const vertex = cfg?.chat_completion_source === 'vertexai';
-    $p('[data-vertex-patch]').hidden = !vertex;
     const router = isOpenRouter(cfg);
     const native = cfg?.chat_completion_source === 'openai';
+    $p('[data-vertex-patch]').hidden = router || !(vertex || native || cfg?.chat_completion_source==='custom');
     const passive = observeOnly(cfg);
     const pure=s.mode==='params';
     const model=vertex ? cfg.vertexai_model : native ? cfg.openai_model
@@ -353,14 +354,14 @@ function sync() {
     $p('[data-page=mode] span').textContent = passive ? (s.monitor ? '仅统计' : '统计已关闭') : modes.find(([k])=>k===s.mode)[1];
     const route = $p('[data-page=transport]');
     route.hidden = passive || ['off','prompt','preset'].includes(s.mode);
-    route.disabled = native || vertex || router;
-    route.querySelector('span').textContent = native ? 'OpenAI 原生' : vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
+    route.disabled = vertex || router;
+    route.querySelector('span').textContent = native ? routes[s.openaiTransport] : vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
     $p('[data-route-note]').textContent = passive ? '当前模型仅支持统计。可在「更多设置」中开关统计或指定额外模型 ID。' : [
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
         s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
         : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
         : s.mode === 'off' ? '' : vertex ? '请求 '+effort+'。酒馆支持该模型的思考档位时无需补丁。'
-        : native ? '向酒馆请求 '+effort+'，是否转发取决于酒馆和模型。'
+        : native ? (s.openaiTransport==='google' ? '谷歌模式需要转发补丁和中转支持。' : '请求 '+effort+'。酒馆可能过滤档位，可安装转发补丁。')
         : router ? '请求 '+effort+'，推理摘要沿用酒馆设置。'
         : s.transport === 'google' ? '请求 '+effort+'，需中转支持 extra_body。'+(pure?'':'不请求推理摘要。') : '请求 '+effort+'，需要中转支持。',
     ].filter(Boolean).join(' ');
@@ -538,6 +539,7 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
     opener = row;
     previousScroll = card.scrollTop;
     const field = row.dataset.page;
+    const setting = field==='transport' && context().chatCompletionSettings?.chat_completion_source==='openai' ? 'openaiTransport' : field;
     const tags = field === 'tagMode';
     const appearance = field === 'appearance';
     $p('[data-appearance]').hidden = !appearance;
@@ -552,12 +554,12 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
         const button = document.createElement('button');
         button.type = 'button';
         button.dataset.choice = value;
-        button.setAttribute('aria-pressed', String(s[field] === value));
+        button.setAttribute('aria-pressed', String(s[setting] === value));
         const badge = value === 'soft' || value === 'standard' ? '<span class="recommended">推荐</span>' : '';
         button.innerHTML = `<div><b>${name}</b>${badge}<small>${description}</small></div>${icon('<path d="m5 12 4 4L19 6"/>',20)}`;
         button.onclick = () => {
             if (tags) return chooseTag(null);
-            if (s[field] !== value) { s[field] = value; changed(); }
+            if (s[setting] !== value) { s[setting] = value; changed(); }
             returnToMain();
         };
         list.append(button);
@@ -772,6 +774,8 @@ window.fetch = function(input, init) {
                         protection:s.protection, words: s.preserve ? effective.words : 0,
                         target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
                     if (!['observe','prompt','skip'].includes(r.route)) r.effort=effortFor(d.model,s);
+                    const tag=d.puppy_openai;
+                    r.openaiMarked=!!tag && tag.source===d.chat_completion_source && tag.model===d.model && tag.effort===r.effort && tag.route===r.route;
                     routeLabel = routeText(r);
                     if (passive) $p('[data-status]').textContent = channelName(r) + ' · 仅统计 · 未修改请求';
                     if (r.route === 'skip' || (hint && !sent)) {
@@ -819,13 +823,15 @@ window.fetch = function(input, init) {
     }, 250);
     request.then(async response => {
         r.headersAt = elapsed();
-        if (vertexConfirmed(r,response)) {
-            r.forwarded=true;
+        const result=forwardingResult(r,response);
+        if (result) {
+            r.forwarded=result==='sent';
+            r.forwardSkipped=result==='skip';
             if (id===generation) {
                 routeLabel=routeText(r)+(r.hintMissing?' · 提示词未确认':'');
                 showRequest();
                 const note=$p('[data-status]');
-                note.textContent=note.textContent.replace('转发未确认','后端已转发');
+                note.textContent=note.textContent.replace('转发未确认',r.forwarded?'后端已转发':'后端参数未匹配');
             }
         }
         if (!response.ok) r.failure = 'HTTP ' + response.status;

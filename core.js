@@ -1,7 +1,7 @@
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', helium:'minimal', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
-    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', composition:false,
+    transport: 'standard', openaiTransport:'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', composition:false,
 };
 
 export const families = ['Neon','Carbon','Hydrogen','Helium'];
@@ -42,6 +42,18 @@ export function effectiveSettings(s) {
 export function vertexConfirmed(row,response) {
     if (row.route!=='vertex' || !response.ok || !['minimal','low'].includes(row.effort)) return false;
     return response.headers?.get('X-Puppy-Vertex-Thinking')===row.effort.toUpperCase();
+}
+
+// The marker travels only to SillyTavern. Confirm the exact source, protocol
+// and level on this request, never infer acceptance by the upstream model.
+export function forwardingResult(row,response) {
+    if (vertexConfirmed(row,response)) return 'sent';
+    if (!response.ok || !['minimal','low'].includes(row.effort) || !row.openaiMarked) return;
+    if (!['openai','standard','google'].includes(row.route)) return;
+    const prefix = (row.openai ? 'openai' : 'custom') + '/' + row.route + '/';
+    const receipt = response.headers?.get('X-Puppy-OpenAI-Forward');
+    if (receipt === prefix + row.effort) return 'sent';
+    if (receipt === prefix + 'skip') return 'skip';
 }
 
 export function isOpenRouter(data) {
@@ -99,6 +111,7 @@ export function normalize(old = {}) {
         s.tagMode = s.tagName === defaults.tagName ? 'auto' : 'manual';
     }
     if (!['standard','google'].includes(s.transport)) s.transport = 'standard';
+    if (s.openaiTransport!=='google') s.openaiTransport='standard';
     if (!['low','soft','prompt','direct','preset','params','off'].includes(s.mode)) s.mode = 'low';
     if (s.helium!=='low') s.helium='minimal';
     if (!['check','normal','strong','full'].includes(s.protection)) s.protection = 'normal';
@@ -414,7 +427,10 @@ export function routeOf(d, s, yaml) {
     if (s.mode === 'observe') return 'observe';
     if (s.mode === 'prompt' || s.mode === 'preset') return 'prompt';
     const effort=effortFor(d.model,s);
-    if (d.chat_completion_source === 'openai') return d.reasoning_effort === effort ? 'openai' : 'skip';
+    if (d.chat_completion_source === 'openai') {
+        if (d.reasoning_effort !== effort) return 'skip';
+        return d.puppy_openai?.route === 'google' ? 'google' : 'openai';
+    }
     if (d.chat_completion_source === 'vertexai') {
         const sent=d.reasoning_effort==='min' ? 'minimal' : d.reasoning_effort;
         return d.puppy_neon && d.puppy_neon_low && sent===effort ? 'vertex' : 'skip';
@@ -444,6 +460,7 @@ export function prepare(d, s, yaml, effective, vertexMenu) {
     const patch = {};
     const notes = [];
     const low = s.mode !== 'prompt' && s.mode !== 'preset';
+    const marker = route => ({source:d.chat_completion_source,model:d.model,route,effort});
     const vertex = d.chat_completion_source === 'vertexai';
     const router = isOpenRouter(d);
     const usage = s.usage && d.stream && !vertex && !router;
@@ -462,6 +479,8 @@ export function prepare(d, s, yaml, effective, vertexMenu) {
         notes.push('OpenAI');
         if (low) {
             patch.reasoning_effort = effort;
+            patch.puppy_openai = marker(s.openaiTransport==='google' ? 'google' : 'openai');
+            if (s.openaiTransport==='google') notes.push('谷歌模式');
             notes.push('已请求 '+label+'，转发未确认');
         }
     } else if (d.chat_completion_source === 'openrouter') {
@@ -486,7 +505,7 @@ export function prepare(d, s, yaml, effective, vertexMenu) {
                         injected = true;
                         notes.push('已请求 '+label);
                     }
-                } else if (conflicts(body)) notes.push('已有思考配置，跳过注入');
+                } else if (conflicts(body) || ('reasoning_effort' in body && body.reasoning_effort !== effort)) notes.push('已有思考配置，跳过注入');
                 else if (s.transport === 'google') {
                     const extra = body.extra_body ?? {};
                     const google = extra.google ?? {};
@@ -516,6 +535,10 @@ export function prepare(d, s, yaml, effective, vertexMenu) {
             }
             if (injected || (usage && body.stream_options?.include_usage)) {
                 patch.custom_include_body = yaml.stringify(body);
+                if (injected && !router) {
+                    patch.puppy_openai = marker(s.transport);
+                    notes.push('转发未确认');
+                }
                 // Only remove the competing ST field on the outbound copy after serialization succeeds.
                 if (injected && (router || s.transport === 'google')) delete d.reasoning_effort;
             }

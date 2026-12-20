@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { findVertexFile, planPatch, writePatch } from '../vertex-installer.js';
+import { editOpenAiPatch } from '../openai-patch.js';
 
 const file = text => new File([text], 'chat-completions.js');
 await assert.rejects(planPatch(new File([''], 'settings.json')), /请选择|请选/);
 await assert.rejects(planPatch(file('custom backend')), /不符/);
-await assert.rejects(planPatch(file('isGemini4Model(m) || isGemini4 ? thinkingBudget.toUpperCase()')), /无需安装/);
+await assert.rejects(planPatch(file('isGemini4Model(m) || isGemini4 ? thinkingBudget.toUpperCase()')), /Vertex 原生档位支持/);
 let writes = 0;
 const handle = {
     requestPermission:async () => 'denied',
@@ -27,8 +28,20 @@ const directory = {
         return handle;
     },
 };
-assert.equal(await findVertexFile(directory),handle);
+assert.equal((await findVertexFile(directory)).handle,handle);
 assert.deepEqual(opened, ['src','endpoints','backends','chat-completions.js']);
+for (const [name, expected] of [['src',['endpoints','backends']],['endpoints',['backends']],['backends',[]]]) {
+    opened.length=0;
+    const found=await findVertexFile({...directory,name});
+    assert.equal(found.handle,handle);
+    assert.equal(found.path,[name,...expected].join(' › '));
+    assert.deepEqual(opened,[...expected,'chat-completions.js']);
+}
+const parent={name:'SILLY',async getDirectoryHandle(name) {
+    if(name==='SillyTavern') return directory;
+    throw new DOMException('', 'NotFoundError');
+}};
+assert.equal((await findVertexFile(parent)).path,'SILLY › SillyTavern › src › endpoints › backends');
 for (const name of ['NotFoundError','TypeMismatchError']) {
     const wrong = {getDirectoryHandle:async () => {throw new DOMException('',name);}};
     await assert.rejects(findVertexFile(wrong), /酒馆根目录/);
@@ -56,6 +69,11 @@ for (const path of process.argv.slice(2)) {
         };
         const plan = await planPatch(file(source));
         assert.equal(plan.version, 'stock');
+        const old=plan.after.split(newline);
+        editOpenAiPatch(old,true);
+        const upgrade=await planPatch(file(old.join(newline)));
+        assert.equal(upgrade.version,'vertex');
+        assert.ok(upgrade.after===plan.after);
         await assert.rejects(writePatch(target, plan, {}), /备份/);
         assert.equal(saved,source);
         await assert.rejects(writePatch(target, {...plan,after:'invalid'}, storage), /文件已变化/);

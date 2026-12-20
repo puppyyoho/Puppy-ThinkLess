@@ -1,6 +1,7 @@
 // SHA-256 of the exact LF-normalized backend, in the same order as variants.
 // Reject edits outside the known release + patch combinations.
-const variants = ['stock', 'current', 'neon', 'carbon', 'beta3'];
+import { editOpenAiPatch } from './openai-patch.js?v=2.8.0-beta.7';
+const variants = ['stock', 'vertex', 'neon', 'carbon', 'beta3', 'current'];
 const releases = [
     // 1.13.0
     [
@@ -9,6 +10,7 @@ const releases = [
         '10702046360802b47c96de36e38aa0be8eeaa362d9805b9246e1278a0bb6e2ac',
         '8e0de618634e755c14ad067848b29f5cdab9a7d0f5a3bc5311ff9aa4793704e4',
         '89736ccfe1443feed0b8d630c1146ed5182f309e9a99aa0013c73117575c8482',
+        '3d1caf8cee5c51e8ca971f1bab79488198f99828d1eaecd229660d31efa69c38',
     ],
     // 1.13.1
     [
@@ -17,6 +19,7 @@ const releases = [
         '875a36fc12209691b34f584d61d924b2d3b27d1f4c987c9186f73f027deec1ba',
         '52f1813587055de129e427d60a13b8dcd7f7a1eb9eddd5c414a8edf8f50fc8b0',
         'a4db39f7d2d1274efa2f017c997d8053c45d24ff233165106453e7957615e7fd',
+        'a31c7120cb73adb8c083b47016565ffe1e66f519ce4df2ddd563ac043d9eb3d2',
     ],
     // 1.13.2
     [
@@ -25,6 +28,7 @@ const releases = [
         'e4295e5db9111d668de22d99b2a86fc1246558fa31e652e2fb31b646234267b9',
         'a574629adb2cc69037a10bcf1b0f3d0e319e710f4fa5e6b83bf75c7ef1de2277',
         '9057340d1c62df509bb2b034ff28234f49bf02b01d3c18e26e0ec6082930a9e0',
+        'a0d39385388cf89a4e823dea6e0cdd7a13e8223b05af007448be3a1e6c4fcc71',
     ],
     // 1.13.3
     [
@@ -33,6 +37,7 @@ const releases = [
         'a4437a9290b4cf35f144f4956cf29cf5bcba7110c311e5e8878efd3d9aa99978',
         '045c07dd6f5321fa12ec687d0d3d58e0826bf8b6f41a05a4bf170a6d1d2ba059',
         '73fa6e491b449b5d11bc030d31b2f5e917599cf1a5c415cab2fbf026325c0954',
+        '4db85f4e93defe53385a43dcbcec66e264961df374ba9262dfdfe0629f0bbfbe',
     ],
     // 1.13.4
     [
@@ -41,6 +46,7 @@ const releases = [
         'b6e6118d4f4234af6fdd2f448ce338c48e73dc72c7eeb6ea3f4ab871b9628448',
         'f90351dc75abcedda06dc6cfe6e65f86bec4568f02882f8a5b73b540ec62782c',
         '3c09d3cfe78e5c95da6b695c6c38b68128a9ad26f3e720ef6075a69aa6de0445',
+        'c87d11fe772e6c878d697b7fac6f73bb39ee28e7d35f6f624791263a1722261f',
     ],
     // 1.13.5
     [
@@ -49,6 +55,7 @@ const releases = [
         'daa6eddb16206dc536956b69dbc99e8cb67ee1807b0429417a5c939b413f345e',
         'dd4bdb4b61013decd27d924344cdd998377f67b5a178ecd0fe37192694050b3e',
         'cb24bdcd2e0fe96748ccb98bdc37cd5f26291093adc4b4d4e99546fb2661aab7',
+        '3f3c161972d5c025bc0f881f93cde2ae7f961a00eb197bd86dc5edee8ae27590',
     ],
     // 1.14.0
     [
@@ -57,6 +64,7 @@ const releases = [
         'f72382c4237e4ffb7cdf9a93fc4a3c9cb6edd98ecadfdd51978531c2ad587247',
         '2ed61e1c7ae12a344020e885f96ee154a3b157499016c634ddb7abbe22eb7df6',
         '428d9796c77a1023f5a7828fea1c38414c012506ff423dcf26af3b2f0e226c80',
+        '1dea0b44f28501ce008d68b3b435f61256ede4a8cd9725507e43520fa93d77d1',
     ],
     // 1.15.0
     [
@@ -65,6 +73,7 @@ const releases = [
         'e5102d3e680bb6ad408b986c4c23db324554e8b82efbba7ccf42bf0c841045f9',
         '87d0f79882ef90db0a7cac3bf6c98046544bb0c1ecc81bc4813d6e05ed331f03',
         '748bc1ec6dfd93b7ce49bcaf6527240b32f53245f4ff9566aa9754b9b74b4bee',
+        'd1894dd486cceeab43e0a55a202931e8f08dd4737aa574e280ee6b02358116d3',
     ],
     // 1.16.0
     [
@@ -73,6 +82,7 @@ const releases = [
         '7d88793b890143996b2a3f69662ffa1c3b539abe91c3a116fbe3837ac2787169',
         'c795e435d32b8567bb8f18ffda47e2817b00a3043185846ced9326babfe61a40',
         '7416d68b9f3a98fbf3b8bf4922a7c2390efb3672190473206d06e38365055cb5',
+        '6199d01ae525aec17f8fb1ab7f31fee113b56b964768591ec416499ff67e4582',
     ],
     // 1.17.0
     [
@@ -81,6 +91,7 @@ const releases = [
         'dc26ea3049c2bc9e246f29b85b9d8f5a15f5a8f5431e14b1e58e1d753ad3256d',
         '7ea19be9112922a9a284dd48b798616ffd9cce1ee85ea2cf18426b7db73bfbc4',
         '7cfb652d825e74302bbaa37d3b569e93b5e92d3c5768314c61cf3848860eedb4',
+        'b5c43d0cf6c97c8a7e4713b62d4d09745bd23dc65e14c074282a8767aeb89d3d',
     ],
     // 1.18.0
     [
@@ -89,6 +100,7 @@ const releases = [
         'cac974695a95911b423f596ff24e6dfc84ff82709a60a6a33fdb8e448b99c47f',
         'c50a750901dcde5bc897dbaa4f1d0cd7bc58313c6e18221f6a81cfb1e277145c',
         '79f5b01612c84a50f5378d43a3645557cab69d1cd6a664c5014da6bfd327f755',
+        '187947afdbc3eadf00fe6e0d7cc21aa79b116e8dbd51107783150868b6b9bfc6',
     ],
     // 1.19.0 / 1.19.1
     [
@@ -97,6 +109,7 @@ const releases = [
         '70cc65aeb831372035c45bf88758dd9ea2436cd3738089ea55b8174856721e9d',
         'f08c07c6fc786f3e100d55eac23fec897b7471e75ec2962636f20dcd6df04cb7',
         '41377d3e4fac78318068dd62c05e773734b41108c1056edf84e7af87c8143f9f',
+        '0c69754522e330756e1a9a597653b4f4945a32ad060e8d6ac7ae7ad67b64a7bf',
     ],
 ];
 const filename = 'chat-completions.js';
@@ -135,7 +148,7 @@ function addPatch(lines) {
 }
 
 function removePatch(lines, version) {
-    const hasHeader = ['beta3','current'].includes(version);
+    const hasHeader = ['beta3','vertex','current'].includes(version);
     lines.splice(anchor(lines, '    const puppy'), 1);
     lines.splice(anchor(lines, '        if (puppy'), hasHeader ? 4 : 3, '        if (isThinkingConfigModel(model)) {');
     if (hasHeader) lines.splice(anchor(lines, '        if (puppyGemini4 && generateResponse.ok'), 4);
@@ -144,20 +157,25 @@ function removePatch(lines, version) {
 
 class InstallError extends Error {}
 
-// Follow only this known backend path. Never enumerate or create entries.
+// Follow only fixed paths from the granted directory. Never enumerate,
+// ascend from the chosen folder or create missing entries.
 export async function findVertexFile(root) {
-    try {
-        let dir = root;
-        for (const name of ['src','endpoints','backends']) {
-            dir = await dir.getDirectoryHandle(name, {create:false});
+    const dirs = ['src','endpoints','backends'];
+    const selected = (root.name || '').toLowerCase();
+    const depth = dirs.indexOf(selected);
+    const candidates = depth >= 0 ? [dirs.slice(depth+1),dirs] : [dirs];
+    if (depth < 0 && selected !== 'sillytavern') candidates.push(['SillyTavern',...dirs]);
+    for (const parts of candidates) {
+        try {
+            let dir = root;
+            for (const name of parts) dir = await dir.getDirectoryHandle(name, {create:false});
+            const handle = await dir.getFileHandle(filename, {create:false});
+            return {handle, path:[root.name,...parts].join(' › ')};
+        } catch (error) {
+            if (!['NotFoundError','TypeMismatchError'].includes(error.name)) throw error;
         }
-        return await dir.getFileHandle(filename, {create:false});
-    } catch (error) {
-        if (['NotFoundError','TypeMismatchError'].includes(error.name)) {
-            throw new InstallError('没找到目标文件，请重新选择酒馆根目录，或按上方路径手动选文件。');
-        }
-        throw error;
     }
+    throw new InstallError('没找到目标文件，请重新选择酒馆根目录，或按上方路径手动选文件。');
 }
 
 export async function planPatch(file) {
@@ -168,14 +186,15 @@ export async function planPatch(file) {
     const match = await identify(lines.join('\n'));
     if (!match) {
         if (before.includes('isGemini4Model(m) ||') && before.includes('isGemini4 ? thinkingBudget.toUpperCase()')) {
-            throw new InstallError('检测到酒馆原生档位支持，无需安装。');
+            throw new InstallError('该版本已有 Vertex 原生档位支持，未适配此联合补丁。文件未改动。');
         }
         throw new InstallError('文件与已验证的酒馆版本不符，未修改。');
     }
     const {version, row} = match;
-    if (version !== 'stock') removePatch(lines, version);
     const uninstall = version === 'current';
+    if (version !== 'stock') removePatch(lines, version);
     if (!uninstall) addPatch(lines);
+    editOpenAiPatch(lines, uninstall);
     const target = await identify(lines.join('\n'));
     if (target?.row !== row || target.version !== (uninstall ? 'stock' : 'current')) {
         throw new InstallError('补丁校验失败，未修改文件。');
@@ -229,7 +248,7 @@ export function mountVertexInstaller(box) {
     let selected;
     function reset(message = '', showPath = false) {
         selected = null;
-        get('root').textContent = 'SillyTavern';
+        get('root').textContent = 'SillyTavern › src › endpoints › backends';
         status.textContent = message;
         folder.hidden = hint.hidden = !folders;
         path.hidden = folders && !showPath;
@@ -245,7 +264,8 @@ export function mountVertexInstaller(box) {
         const writable = !!handle?.createWritable;
         const action = plan.uninstall ? '卸载' : plan.version === 'stock' ? '安装' : '升级';
         selected = {plan, handle, writable};
-        status.textContent = (plan.uninstall ? '已安装最新版。卸载将恢复酒馆原版文件。' :
+        status.textContent = (plan.uninstall ? '已安装联合补丁。卸载会同时移除 Vertex 和 OpenAI 补丁。' :
+            plan.version === 'vertex' ? '已安装 Vertex 补丁，可升级并加入 OpenAI 支持。' :
             plan.version === 'stock' ? '已识别酒馆原版。' : '已识别旧补丁。') +
             (writable ? '确认后在此浏览器备份并修改所选文件。' : '浏览器只支持下载，请自行替换文件。');
         folder.hidden = hint.hidden = pick.hidden = true;
@@ -258,11 +278,11 @@ export function mountVertexInstaller(box) {
         pick.disabled = folder.disabled = true;
         try {
             const root = useFolder ? await window.showDirectoryPicker({mode:'read'}) : null;
-            const handle = root
+            const found = root
                 ? await findVertexFile(root)
-                : (await window.showOpenFilePicker({multiple:false}))[0];
-            if (root) get('root').textContent = root.name;
-            await inspect(await handle.getFile(), handle);
+                : {handle:(await window.showOpenFilePicker({multiple:false}))[0]};
+            if (root) get('root').textContent = found.path;
+            await inspect(await found.handle.getFile(), found.handle);
         } catch (error) { failed(error); }
     }
     folder.onclick = () => choose(true);

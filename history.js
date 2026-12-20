@@ -1,9 +1,9 @@
-import { fingerprint } from './profiles.js?v=2.8.0-beta.6';
-import { showAdvice } from './advice.js?v=2.8.0-beta.6';
-import { phase, fragmentEstimate, families } from './core.js?v=2.8.0-beta.6';
-import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.8.0-beta.6';
+import { fingerprint } from './profiles.js?v=2.8.0-beta.7';
+import { showAdvice } from './advice.js?v=2.8.0-beta.7';
+import { phase, fragmentEstimate, families } from './core.js?v=2.8.0-beta.7';
+import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.8.0-beta.7';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.8.0-beta.6';
+import { copyDiagnosis, summarize } from './reports.js?v=2.8.0-beta.7';
 
 const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
@@ -17,7 +17,7 @@ export function snapshot(r, duration) {
         id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openai: !!r.openai, openrouter: !!r.openrouter, status: phase(r, true),
         family: families.includes(r.family) ? r.family : undefined,
         effort:['low','minimal'].includes(r.effort) ? r.effort : undefined,
-        forwarded:r.route==='vertex' && r.forwarded===true,
+        forwarded:r.forwarded===true, forwardSkipped:r.forwardSkipped===true,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
         outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent, composition:!!r.composition,

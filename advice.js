@@ -1,4 +1,4 @@
-import { channelName, groups, routes, time } from './insights.js?v=2.8.0-beta.6';
+import { channelName, groups, routes, time } from './insights.js?v=2.8.0-beta.7';
 
 export function advise(rows,profile) {
     if (!profile?.id) return [];
@@ -21,8 +21,9 @@ export function channels(rows) {
         const entry=map.get(key);
         entry.count++;
         const route=row.route;
-        const record=entry.routes.get(route) || {sent:0,ok:0};
+        const record=entry.routes.get(route) || {sent:0,ok:0,forwarded:0};
         record.sent++;
+        if (row.forwarded) record.forwarded++;
         entry.routes.set(route,record);
         if (row.status!=='已完成') continue;
         entry.ok++; record.ok++;
@@ -59,11 +60,11 @@ export function showAdvice(box,rows,profile) {
         }
     }
     const logs=channels(rows);
-    card('接口兼容性记录',logs.length?'写入仅表示酒馆发出的请求含该参数。请求完成也无法证明上游采纳。':'等待新请求，旧记录不推断渠道。');
+    card('接口兼容性记录',logs.length?'写入表示前端已设置档位。转发确认表示酒馆后端已发送该档位，上游是否采纳仍需看实际用量。':'等待新请求，旧记录不推断渠道。');
     for (const c of logs.sort((a,b)=>Number(b.key===profile?.channelId)-Number(a.key===profile?.channelId))) {
         const title=channelName(c)+' · '+c.key.slice(-5)+(profile?.channelId===c.key?' · 当前':'');
         card(title,'请求 '+c.count+' 次 · 完成 '+c.ok+' 次',
-            ...[...c.routes].map(([route,g])=>(routes[route] || '未知')+(['standard','google','vertex','openrouter'].includes(route)?'写入 ':' ')+g.sent+' 次 · 完成 '+g.ok+' 次'),
+            ...[...c.routes].map(([route,g])=>(routes[route] || '未知')+(['standard','google','vertex','openrouter','openai'].includes(route)?' 写入 ':' ')+g.sent+' 次 · 完成 '+g.ok+' 次'+(g.forwarded?' · 转发确认 '+g.forwarded+' 次':'')),
             '已完成样本中，收到流式数据 '+c.stream+' 次，输出用量 '+c.usage+' 次，思考分项 '+c.thoughts+' 次。');
     }
 }
