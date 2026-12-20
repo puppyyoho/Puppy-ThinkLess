@@ -1,6 +1,6 @@
 // SHA-256 of the exact LF-normalized backend, in the same order as variants.
 // Reject edits outside the known release + patch combinations.
-import { editOpenAiPatch } from './openai-patch.js?v=2.8.0-beta.7';
+import { editOpenAiPatch } from './openai-patch.js?v=2.8.0';
 const variants = ['stock', 'vertex', 'neon', 'carbon', 'beta3', 'current'];
 const releases = [
     // 1.13.0

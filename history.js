@@ -1,9 +1,9 @@
-import { fingerprint } from './profiles.js?v=2.8.0-beta.7';
-import { showAdvice } from './advice.js?v=2.8.0-beta.7';
-import { phase, fragmentEstimate, families } from './core.js?v=2.8.0-beta.7';
-import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.8.0-beta.7';
+import { fingerprint } from './profiles.js?v=2.8.0';
+import { showAdvice } from './advice.js?v=2.8.0';
+import { phase, fragmentEstimate, families } from './core.js?v=2.8.0';
+import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.8.0';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.8.0-beta.7';
+import { copyDiagnosis, summarize } from './reports.js?v=2.8.0';
 
 const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
