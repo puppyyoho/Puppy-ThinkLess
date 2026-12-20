@@ -311,8 +311,13 @@
 :host .patch-path { margin-top:8px; font-size:12px; line-height:1.65; color:var(--muted); overflow-wrap:anywhere; }
 :host .patch-path b, :host [data-v-status] { color:var(--secondary); }
 :host .patch-actions { display:flex; gap:7px; flex-wrap:wrap; margin:10px 0 12px; }
-:host .patch-actions button { flex:auto; background:var(--button); color:var(--main); font-size:13px; font-weight:600; border-radius:10px; min-height:38px; padding:6px 10px; }
-:host .patch-actions [data-v-folder], :host .patch-actions [data-v-folder][hidden] + [data-v-pick], :host .patch-actions [data-v-apply]:not(.uninstall) { background:var(--main); color:var(--on-main); }
+:host .patch-actions button, :host .patch-import { flex:auto; background:var(--button); color:var(--main); font-size:13px; font-weight:600; border-radius:10px; min-height:38px; padding:6px 10px; }
+:host .patch-actions .primary, :host .patch-actions [data-v-apply]:not(.uninstall) { background:var(--main); color:var(--on-main); }
+:host .patch-import { position:relative; display:grid; place-items:center; overflow:hidden; }
+:host .patch-import span { color:inherit; font:inherit; }
+:host .patch-import:focus-within { outline:2px solid var(--main); outline-offset:2px; }
+:host .patch-import input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+:host [data-v-help] { margin:0 0 12px; }
 :host .patch-actions button:disabled { opacity:.55; cursor:default; }
 :host [data-budget] .line { margin-bottom: 5px; }
 :host [data-times-toggle] { width: 100%; color: var(--secondary); padding: 12px 0 8px; font-weight: 600; font-size: 13px; }

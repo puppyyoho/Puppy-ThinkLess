@@ -1,5 +1,5 @@
-import { stats, dayKey } from './journal.js?v=2.8.0';
-import { milestones } from './backfill.js?v=2.8.0';
+import { stats, dayKey } from './journal.js?v=2.8.1';
+import { milestones } from './backfill.js?v=2.8.1';
 
 const counts = [1,10,50,100,300,500,1000,3000,5000,10000];
 const days = [1,3,7,14,30,60,100,180,365,730];

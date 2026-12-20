@@ -1,6 +1,6 @@
 // SHA-256 of the exact LF-normalized backend, in the same order as variants.
 // Reject edits outside the known release + patch combinations.
-import { editOpenAiPatch } from './openai-patch.js?v=2.8.0';
+import { editOpenAiPatch } from './openai-patch.js?v=2.8.1';
 const variants = ['stock', 'vertex', 'neon', 'carbon', 'beta3', 'current'];
 const releases = [
     // 1.13.0
@@ -242,23 +242,53 @@ export function mountVertexInstaller(box) {
     const pick = get('pick'), apply = get('apply'), cancel = get('cancel');
     const backup = get('backup'), status = get('status'), input = get('input');
     const folder = get('folder'), hint = get('hint'), path = get('path');
+    const fileImport = get('import'), help = get('help');
     const folders = typeof window.showDirectoryPicker === 'function';
     const picker = typeof window.showOpenFilePicker === 'function';
     get('android').hidden = !/Android/i.test(navigator.userAgent);
-    let selected;
+    let selected, fallback = '';
+    const canCheck = !!window.crypto?.subtle;
+    function setBusy(busy) {
+        folder.disabled = pick.disabled = input.disabled = busy;
+    }
     function reset(message = '', showPath = false) {
         selected = null;
         get('root').textContent = 'SillyTavern › src › endpoints › backends';
         status.textContent = message;
-        folder.hidden = hint.hidden = !folders;
-        path.hidden = folders && !showPath;
-        pick.hidden = false;
+        folder.hidden = !folders || !canCheck;
+        hint.hidden = folder.hidden || !!fallback;
+        path.hidden = !canCheck || (!hint.hidden && !showPath);
+        pick.hidden = !picker || !canCheck;
+        fileImport.hidden = !canCheck || (!fallback && folders && picker);
+        help.hidden = fileImport.hidden;
+        const primary = !folder.hidden && !fallback ? folder : !pick.hidden && fallback!=='file' ? pick : fileImport;
+        for (const option of [folder,pick,fileImport]) option.classList.toggle('primary',option===primary);
+        folder.textContent = fallback ? '重试文件夹' : '选择酒馆文件夹';
+        pick.textContent = fallback === 'file' ? '重试选文件' : folders ? '手动选文件' : '选择文件安装';
         apply.hidden = cancel.hidden = true;
-        folder.disabled = pick.disabled = apply.disabled = cancel.disabled = false;
+        setBusy(false);
+        apply.disabled = cancel.disabled = false;
         try { backup.hidden = !localStorage.getItem(backupKey); } catch { backup.hidden = true; }
     }
-    const failed = error => reset(error instanceof InstallError ? error.message
-        : error.name === 'AbortError' ? '已取消。' : '无法访问文件，请检查权限或手动选文件。', error.name !== 'AbortError');
+    // A WebView can expose a picker but immediately reject it, even without
+    // displaying a dialog. A new picker must always follow a new user action.
+    function failed(error, stage) {
+        if (error instanceof InstallError) {
+            if (stage==='write') fallback='file';
+            reset(error.message,true);
+            return;
+        }
+        fallback = stage==='folder' && picker ? 'folder' : 'file';
+        const message = {
+            folder: picker ? '未选到文件夹。请点「手动选文件」，按上方路径选择文件。'
+                : '未选到文件夹。可用系统选文件生成副本。',
+            file: '未选到文件。可重试或生成副本。',
+            read: '无法读取文件，请检查权限后重新选择。',
+            write: '未能完成写入，请检查权限。也可以用系统选文件生成副本。',
+            download: '无法发起下载，请换用独立浏览器。',
+        };
+        reset(message[stage],true);
+    }
     async function inspect(file, handle) {
         const plan = await planPatch(file);
         const writable = !!handle?.createWritable;
@@ -268,31 +298,36 @@ export function mountVertexInstaller(box) {
             plan.version === 'vertex' ? '已安装 Vertex 补丁，可升级并加入 OpenAI 支持。' :
             plan.version === 'stock' ? '已识别酒馆原版。' : '已识别旧补丁。') +
             (writable ? '确认后在此浏览器备份并修改所选文件。' : '浏览器只支持下载，请自行替换文件。');
-        folder.hidden = hint.hidden = pick.hidden = true;
+        folder.hidden = hint.hidden = pick.hidden = fileImport.hidden = help.hidden = true;
         path.hidden = false;
         apply.hidden = cancel.hidden = false;
         apply.classList.toggle('uninstall',plan.uninstall);
         apply.textContent = writable ? '确认' + action : plan.uninstall ? '下载原版' : '下载补丁版';
     }
     async function choose(useFolder) {
-        pick.disabled = folder.disabled = true;
+        setBusy(true);
+        let stage = useFolder ? 'folder' : 'file';
         try {
             const root = useFolder ? await window.showDirectoryPicker({mode:'read'}) : null;
+            if (useFolder && !root) return failed(null,stage);
             const found = root
                 ? await findVertexFile(root)
-                : {handle:(await window.showOpenFilePicker({multiple:false}))[0]};
+                : {handle:(await window.showOpenFilePicker({multiple:false}))?.[0]};
+            if (!found.handle) return failed(null,stage);
+            stage = 'read';
             if (root) get('root').textContent = found.path;
             await inspect(await found.handle.getFile(), found.handle);
-        } catch (error) { failed(error); }
+        } catch (error) { failed(error,stage); }
     }
     folder.onclick = () => choose(true);
-    pick.onclick = () => {
-        if (picker) return choose(false);
-        input.value = '';
-        input.click();
-    };
+    pick.onclick = () => choose(false);
+    // Use a real, single-file input. Never import the whole SillyTavern tree.
     input.onchange = () => {
-        if (input.files.length) inspect(input.files[0]).catch(failed);
+        const file = input.files?.[0];
+        input.value = '';
+        if (!file) return;
+        setBusy(true);
+        inspect(file).catch(error => failed(error,'read'));
     };
     cancel.onclick = () => reset();
     apply.onclick = async () => {
@@ -302,13 +337,13 @@ export function mountVertexInstaller(box) {
         try {
             if (!writable) {
                 download(plan.after);
-                reset('仅生成副本。请备份并替换原文件，再重启酒馆。');
+                reset('已请求下载副本，未修改原文件。请确认下载成功，备份并替换原文件后重启酒馆。',true);
                 return;
             }
             await writePatch(handle, plan, localStorage);
-            if (!folders) pick.textContent = plan.uninstall ? '选择文件安装' : '重新检查';
+            fallback = '';
             reset((plan.uninstall ? '已卸载' : '已安装') + '，文件校验通过。请重启酒馆。');
-        } catch (error) { failed(error); }
+        } catch (error) { failed(error,writable?'write':'download'); }
     };
     backup.onclick = async () => {
         try {
@@ -317,12 +352,6 @@ export function mountVertexInstaller(box) {
             download(plan.before);
         } catch { status.textContent = '未找到可用的备份。'; }
     };
-    if (!window.crypto?.subtle) {
-        status.textContent = '请在运行酒馆的设备上通过 127.0.0.1 或 HTTPS 打开。';
-        pick.disabled = true;
-        return;
-    }
-    if (folders) pick.textContent = '手动选文件';
-    if (!picker) pick.textContent = '选择文件生成副本';
-    reset();
+    reset(!canCheck ? '请在运行酒馆的设备上通过 127.0.0.1 或 HTTPS 打开。'
+        : !folders && !picker ? '此浏览器只能生成副本，需手动替换原文件。' : '');
 }
