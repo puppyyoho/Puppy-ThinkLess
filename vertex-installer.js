@@ -1,6 +1,6 @@
 // SHA-256 of the exact LF-normalized backend, in the same order as variants.
 // Reject edits outside the known release + patch combinations.
-import { editOpenAiPatch } from './openai-patch.js?v=2.8.1';
+import { editOpenAiPatch } from './openai-patch.js?v=2.8.2';
 const variants = ['stock', 'vertex', 'neon', 'carbon', 'beta3', 'current'];
 const releases = [
     // 1.13.0
@@ -245,7 +245,6 @@ export function mountVertexInstaller(box) {
     const fileImport = get('import'), help = get('help');
     const folders = typeof window.showDirectoryPicker === 'function';
     const picker = typeof window.showOpenFilePicker === 'function';
-    get('android').hidden = !/Android/i.test(navigator.userAgent);
     let selected, fallback = '';
     const canCheck = !!window.crypto?.subtle;
     function setBusy(busy) {

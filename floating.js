@@ -1,5 +1,5 @@
-import { closet } from './closet.js?v=2.8.1';
-import { mountSayings } from './sayings.js?v=2.8.1';
+import { closet } from './closet.js?v=2.8.2';
+import { mountSayings } from './sayings.js?v=2.8.2';
 
 export const displayName = '嘎嘎烧烤 · Puppy ThinkLess';
 

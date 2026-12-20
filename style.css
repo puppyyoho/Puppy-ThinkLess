@@ -318,6 +318,11 @@
 :host .patch-import:focus-within { outline:2px solid var(--main); outline-offset:2px; }
 :host .patch-import input[type=file] { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
 :host [data-v-help] { margin:0 0 12px; }
+:host [data-termux] { margin:8px 0; font-size:13px; color:var(--secondary); }
+:host [data-termux-show], :host [data-termux-other] { color:var(--main); font-size:12px; min-height:34px; }
+:host [data-termux-other] { display:block; margin:4px auto 0; }
+:host [data-termux] small { margin-top:2px; }
+:host [data-termux] textarea { display:block; margin-top:8px; width:100%; resize:vertical; padding:8px; border:1px solid var(--line); border-radius:9px; background:var(--field); color:var(--ink); font:12px/1.5 monospace; overflow-wrap:anywhere; user-select:text; -webkit-user-select:text; }
 :host .patch-actions button:disabled { opacity:.55; cursor:default; }
 :host [data-budget] .line { margin-bottom: 5px; }
 :host [data-times-toggle] { width: 100%; color: var(--secondary); padding: 12px 0 8px; font-weight: 600; font-size: 13px; }

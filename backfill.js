@@ -1,5 +1,5 @@
-import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.8.1';
-import { countOutput } from './core.js?v=2.8.1';
+import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.8.2';
+import { countOutput } from './core.js?v=2.8.2';
 
 export function timestamp(value) {
     if (typeof value !== 'string' && typeof value !== 'number') return NaN;

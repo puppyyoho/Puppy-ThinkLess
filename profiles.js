@@ -1,4 +1,4 @@
-import { isOpenRouter, normalize, parseTagName } from './core.js?v=2.8.1';
+import { isOpenRouter, normalize, parseTagName } from './core.js?v=2.8.2';
 
 // Auto-continue, monitoring and custom model matching are always global.
 const fields = ['mode','helium','transport','openaiTransport','budget','preserve','words','protection','tagMode','tagName','composition','usage'];
