@@ -302,6 +302,18 @@
 :host [data-sent] { margin-top: 5px; color: var(--main); }
 :host [data-tag-settings] h3 { font-size: 13px; }
 :host [data-route-note] { margin-top: 7px; }
+:host [data-vertex-patch] { margin-top:8px; background:var(--surface); border:1px solid var(--line); border-radius:13px; padding:0 12px; }
+:host [data-vertex-patch][open] { padding-bottom:0; }
+:host [data-vertex-patch] summary { min-height:40px; font-weight:600; }
+:host [data-vertex-patch] summary span { margin-left:auto; font-size:12px; color:var(--main); }
+:host [data-vertex-patch] summary svg:last-child { margin-left:0; }
+:host [data-vertex-patch] small { margin-top:9px; }
+:host .patch-path { margin-top:8px; font-size:12px; line-height:1.65; color:var(--muted); overflow-wrap:anywhere; }
+:host .patch-path b, :host [data-v-status] { color:var(--secondary); }
+:host .patch-actions { display:flex; gap:7px; flex-wrap:wrap; margin:10px 0 12px; }
+:host .patch-actions button { flex:auto; background:var(--button); color:var(--main); font-size:13px; font-weight:600; border-radius:10px; min-height:38px; padding:6px 10px; }
+:host .patch-actions [data-v-pick], :host .patch-actions [data-v-apply]:not(.uninstall) { background:var(--main); color:var(--on-main); }
+:host .patch-actions button:disabled { opacity:.55; cursor:default; }
 :host [data-budget] .line { margin-bottom: 5px; }
 :host [data-times-toggle] { width: 100%; color: var(--secondary); padding: 12px 0 8px; font-weight: 600; font-size: 13px; }
 :host [data-times-toggle] span { color: var(--main); font-size: 12px; }

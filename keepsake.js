@@ -1,5 +1,5 @@
-import { themes } from './album.js?v=2.8.0-beta.4';
-import { dayKey, stats } from './journal.js?v=2.8.0-beta.4';
+import { themes } from './album.js?v=2.8.0-beta.5';
+import { dayKey, stats } from './journal.js?v=2.8.0-beta.5';
 
 export function keepsake(box,person,p,rows,ctx,prefs,save,{el,button,duration}) {
     const totals = stats(rows,{days:['','9999-12-31']},p.id);

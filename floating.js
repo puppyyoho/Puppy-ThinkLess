@@ -1,5 +1,5 @@
-import { closet } from './closet.js?v=2.8.0-beta.4';
-import { mountSayings } from './sayings.js?v=2.8.0-beta.4';
+import { closet } from './closet.js?v=2.8.0-beta.5';
+import { mountSayings } from './sayings.js?v=2.8.0-beta.5';
 
 export const displayName = '嘎嘎烧烤 · Puppy ThinkLess';
 
@@ -336,7 +336,7 @@ export function mountFloating(host, root, journal) {
         toggle(false);
         save();
     };
-    const details = find('details');
+    const details = find('[data-more-settings]');
     details.addEventListener('toggle', () => {
         place();
         if (details.open) card.scrollTop = card.scrollHeight;

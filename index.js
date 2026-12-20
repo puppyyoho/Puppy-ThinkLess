@@ -1,17 +1,18 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.4';
-import { effortFor, effectiveSettings, vertexConfirmed } from './core.js?v=2.8.0-beta.4';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.4';
-import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.4';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.5';
+import { effortFor, effectiveSettings, vertexConfirmed } from './core.js?v=2.8.0-beta.5';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.5';
+import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.5';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.4';
-import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.4';
+import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.5';
+import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.5';
 
-import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.4';
-import { copyDiagnosis } from './reports.js?v=2.8.0-beta.4';
+import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.5';
+import { copyDiagnosis } from './reports.js?v=2.8.0-beta.5';
 
-import { trackActivity } from './activity.js?v=2.8.0-beta.4';
-import { mountJournal } from './journal-view.js?v=2.8.0-beta.4';
+import { trackActivity } from './activity.js?v=2.8.0-beta.5';
+import { mountJournal } from './journal-view.js?v=2.8.0-beta.5';
+import { mountVertexInstaller } from './vertex-installer.js?v=2.8.0-beta.5';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -60,7 +61,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.4', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.5', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -87,7 +88,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β4
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β5
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -102,6 +103,19 @@ panel.innerHTML = `
    <button type="button" data-page="transport">参数注入方式<span></span>${chevron}</button>
   </div>
   <small data-route-note></small>
+  <details data-vertex-patch hidden>
+   <summary>Vertex 补丁<span>安装与管理</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+   <small>适用于酒馆 1.13.0–1.19.1。请在运行酒馆的设备上选择文件。<span data-v-android hidden>在文件选择器侧栏找到 Termux。</span></small>
+   <div class="patch-path">SillyTavern › src › endpoints › backends<br><b>chat-completions.js</b></div>
+   <small data-v-status role="status"></small>
+   <div class="patch-actions">
+    <input type="file" data-v-input hidden>
+    <button type="button" data-v-pick>选择文件安装</button>
+    <button type="button" data-v-cancel hidden>取消</button>
+    <button type="button" data-v-apply hidden></button>
+    <button type="button" data-v-backup hidden>下载上次备份</button>
+   </div>
+  </details>
   <div data-soft>
    <div data-budget>
    <div class="line"><label for="pt-count">软目标 <span>Tokens</span></label>
@@ -163,7 +177,7 @@ panel.innerHTML = `
    ${icon('<path d="M12 3a9 9 0 1 0 0 18c2 0 2.5-1.7 1.5-3-1.4-2 0-4 2-4H18c2 0 3-1.6 3-3.5C21 6.5 17 3 12 3Z"/><path d="M7 13h.1M9 8.5h.1M14 7h.1M17.5 10h.1" stroke-width="2.8"/>',16)}
    外观<span data-look-label></span>${chevron}
   </button>
-  <details>
+  <details data-more-settings>
    <summary>${icon('<path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="18" r="2.2"/>',16)}更多设置${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
    <div class="size-control">
     <div>
@@ -197,7 +211,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.4</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.5</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -255,6 +269,7 @@ if (upgrade) ctx.saveSettingsDebounced();
 const journal = mountJournal(panel,activity,context,base.reportId);
 const ui = mountFloating(host, panel,journal);
 const timings = mountTimings(panel);
+mountVertexInstaller($p('[data-vertex-patch]'));
 const timingToggle = $p('[data-times-toggle]');
 timingToggle.onclick = () => {
     const box = $p('#pt-times');
@@ -320,6 +335,7 @@ function sync() {
     showTag();
     const cfg = context().chatCompletionSettings;
     const vertex = cfg?.chat_completion_source === 'vertexai';
+    $p('[data-vertex-patch]').hidden = !vertex;
     const router = isOpenRouter(cfg);
     const native = cfg?.chat_completion_source === 'openai';
     const passive = observeOnly(cfg);
