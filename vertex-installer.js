@@ -144,6 +144,22 @@ function removePatch(lines, version) {
 
 class InstallError extends Error {}
 
+// Follow only this known backend path. Never enumerate or create entries.
+export async function findVertexFile(root) {
+    try {
+        let dir = root;
+        for (const name of ['src','endpoints','backends']) {
+            dir = await dir.getDirectoryHandle(name, {create:false});
+        }
+        return await dir.getFileHandle(filename, {create:false});
+    } catch (error) {
+        if (['NotFoundError','TypeMismatchError'].includes(error.name)) {
+            throw new InstallError('没找到目标文件，请重新选择酒馆根目录，或按上方路径手动选文件。');
+        }
+        throw error;
+    }
+}
+
 export async function planPatch(file) {
     if (file.name !== filename || file.size > 256 * 1024) throw new InstallError('请选酒馆 backends 文件夹里的 chat-completions.js。');
     const before = new TextDecoder('utf-8', { fatal:true, ignoreBOM:true }).decode(await file.arrayBuffer());
@@ -206,19 +222,24 @@ export function mountVertexInstaller(box) {
     const get = name => box.querySelector('[data-v-' + name + ']');
     const pick = get('pick'), apply = get('apply'), cancel = get('cancel');
     const backup = get('backup'), status = get('status'), input = get('input');
+    const folder = get('folder'), hint = get('hint'), path = get('path');
+    const folders = typeof window.showDirectoryPicker === 'function';
     const picker = typeof window.showOpenFilePicker === 'function';
     get('android').hidden = !/Android/i.test(navigator.userAgent);
     let selected;
-    function reset(message = '') {
+    function reset(message = '', showPath = false) {
         selected = null;
+        get('root').textContent = 'SillyTavern';
         status.textContent = message;
+        folder.hidden = hint.hidden = !folders;
+        path.hidden = folders && !showPath;
         pick.hidden = false;
         apply.hidden = cancel.hidden = true;
-        pick.disabled = apply.disabled = cancel.disabled = false;
+        folder.disabled = pick.disabled = apply.disabled = cancel.disabled = false;
         try { backup.hidden = !localStorage.getItem(backupKey); } catch { backup.hidden = true; }
     }
     const failed = error => reset(error instanceof InstallError ? error.message
-        : error.name === 'AbortError' ? '已取消。' : '无法访问文件，请检查文件权限或更换浏览器。');
+        : error.name === 'AbortError' ? '已取消。' : '无法访问文件，请检查权限或手动选文件。', error.name !== 'AbortError');
     async function inspect(file, handle) {
         const plan = await planPatch(file);
         const writable = !!handle?.createWritable;
@@ -227,18 +248,28 @@ export function mountVertexInstaller(box) {
         status.textContent = (plan.uninstall ? '已安装最新版。卸载将恢复酒馆原版文件。' :
             plan.version === 'stock' ? '已识别酒馆原版。' : '已识别旧补丁。') +
             (writable ? '确认后在此浏览器备份并修改所选文件。' : '浏览器只支持下载，请自行替换文件。');
-        pick.hidden = true;
+        folder.hidden = hint.hidden = pick.hidden = true;
+        path.hidden = false;
         apply.hidden = cancel.hidden = false;
         apply.classList.toggle('uninstall',plan.uninstall);
         apply.textContent = writable ? '确认' + action : plan.uninstall ? '下载原版' : '下载补丁版';
     }
-    pick.onclick = async () => {
-        if (!picker) { input.value = ''; input.click(); return; }
-        pick.disabled = true;
+    async function choose(useFolder) {
+        pick.disabled = folder.disabled = true;
         try {
-            const [handle] = await window.showOpenFilePicker({multiple:false});
+            const root = useFolder ? await window.showDirectoryPicker({mode:'read'}) : null;
+            const handle = root
+                ? await findVertexFile(root)
+                : (await window.showOpenFilePicker({multiple:false}))[0];
+            if (root) get('root').textContent = root.name;
             await inspect(await handle.getFile(), handle);
         } catch (error) { failed(error); }
+    }
+    folder.onclick = () => choose(true);
+    pick.onclick = () => {
+        if (picker) return choose(false);
+        input.value = '';
+        input.click();
     };
     input.onchange = () => {
         if (input.files.length) inspect(input.files[0]).catch(failed);
@@ -255,7 +286,7 @@ export function mountVertexInstaller(box) {
                 return;
             }
             await writePatch(handle, plan, localStorage);
-            pick.textContent = plan.uninstall ? '选择文件安装' : '重新检查';
+            if (!folders) pick.textContent = plan.uninstall ? '选择文件安装' : '重新检查';
             reset((plan.uninstall ? '已卸载' : '已安装') + '，文件校验通过。请重启酒馆。');
         } catch (error) { failed(error); }
     };
@@ -271,6 +302,7 @@ export function mountVertexInstaller(box) {
         pick.disabled = true;
         return;
     }
+    if (folders) pick.textContent = '手动选文件';
     if (!picker) pick.textContent = '选择文件生成副本';
     reset();
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { planPatch, writePatch } from '../vertex-installer.js';
+import { findVertexFile, planPatch, writePatch } from '../vertex-installer.js';
 
 const file = text => new File([text], 'chat-completions.js');
 await assert.rejects(planPatch(new File([''], 'settings.json')), /请选择|请选/);
@@ -13,6 +13,29 @@ const handle = {
 };
 await assert.rejects(writePatch(handle, {}, {}), /权限/);
 assert.equal(writes, 0);
+
+const opened = [];
+const directory = {
+    async getDirectoryHandle(name, options) {
+        assert.equal(options.create, false);
+        opened.push(name);
+        return this;
+    },
+    async getFileHandle(name, options) {
+        assert.equal(options.create, false);
+        opened.push(name);
+        return handle;
+    },
+};
+assert.equal(await findVertexFile(directory),handle);
+assert.deepEqual(opened, ['src','endpoints','backends','chat-completions.js']);
+for (const name of ['NotFoundError','TypeMismatchError']) {
+    const wrong = {getDirectoryHandle:async () => {throw new DOMException('',name);}};
+    await assert.rejects(findVertexFile(wrong), /酒馆根目录/);
+}
+const denied = new DOMException('', 'NotAllowedError');
+await assert.rejects(findVertexFile({...directory,getFileHandle:async () => {throw denied;}}), denied);
+assert.equal(writes,0);
 
 // Optional arguments are read-only, unmodified SillyTavern source fixtures.
 // All simulated writes stay in memory.

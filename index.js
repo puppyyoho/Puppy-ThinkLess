@@ -1,18 +1,18 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.5';
-import { effortFor, effectiveSettings, vertexConfirmed } from './core.js?v=2.8.0-beta.5';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.5';
-import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.5';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.6';
+import { effortFor, effectiveSettings, vertexConfirmed } from './core.js?v=2.8.0-beta.6';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.0-beta.6';
+import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.5';
-import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.5';
+import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.6';
+import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.6';
 
-import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.5';
-import { copyDiagnosis } from './reports.js?v=2.8.0-beta.5';
+import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.6';
+import { copyDiagnosis } from './reports.js?v=2.8.0-beta.6';
 
-import { trackActivity } from './activity.js?v=2.8.0-beta.5';
-import { mountJournal } from './journal-view.js?v=2.8.0-beta.5';
-import { mountVertexInstaller } from './vertex-installer.js?v=2.8.0-beta.5';
+import { trackActivity } from './activity.js?v=2.8.0-beta.6';
+import { mountJournal } from './journal-view.js?v=2.8.0-beta.6';
+import { mountVertexInstaller } from './vertex-installer.js?v=2.8.0-beta.6';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -61,7 +61,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.5', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.6', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -88,7 +88,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β5
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β6
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -105,11 +105,13 @@ panel.innerHTML = `
   <small data-route-note></small>
   <details data-vertex-patch hidden>
    <summary>Vertex 补丁<span>安装与管理</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
-   <small>适用于酒馆 1.13.0–1.19.1。请在运行酒馆的设备上选择文件。<span data-v-android hidden>在文件选择器侧栏找到 Termux。</span></small>
-   <div class="patch-path">SillyTavern › src › endpoints › backends<br><b>chat-completions.js</b></div>
+   <small>适用于酒馆 1.13.0–1.19.1。<span data-v-android hidden>安卓本机可在侧栏找 Termux。</span></small>
+   <small data-v-hint hidden>选择包含 server.js 和 src 的酒馆根目录即可。</small>
+   <div data-v-path class="patch-path" hidden><span data-v-root>SillyTavern</span> › src › endpoints › backends<br><b>chat-completions.js</b></div>
    <small data-v-status role="status"></small>
    <div class="patch-actions">
     <input type="file" data-v-input hidden>
+    <button type="button" data-v-folder hidden>选择酒馆文件夹</button>
     <button type="button" data-v-pick>选择文件安装</button>
     <button type="button" data-v-cancel hidden>取消</button>
     <button type="button" data-v-apply hidden></button>
@@ -211,7 +213,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.5</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.6</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
