@@ -12,7 +12,7 @@ export function diagnosis(row) {
     const status = statuses.includes(row.status) || /^HTTP \d{3}$/.test(row.status) ? row.status : '—';
     const family = row.mode === 'observe' ? '其他模型' : families.includes(row.family) ? row.family : '自定义';
     if (row.idle) return [
-        'Puppy ThinkLess 2.8.2 · 暂无本轮数据',
+        'Puppy ThinkLess 2.8.3 · 暂无本轮数据',
         family + ' · ' + channelName(row),
         '统计开关 ' + (row.monitor ? '开' : '关'),
         '思考控制 ' + (row.mode === 'off' ? '关闭' : pick(modes,row.mode)),
@@ -22,7 +22,7 @@ export function diagnosis(row) {
     const usage = row.thoughts == null ? '未收到分项' : number(row.thoughts) + ' tokens';
     const tag = row.ambiguous ? '多标签' : row.malformed ? '嵌套异常' : row.chars == null ? '未识别' : row.closed ? '已闭合' : '未闭合';
     return [
-        'Puppy ThinkLess 2.8.2 · ' + status,
+        'Puppy ThinkLess 2.8.3 · ' + status,
         [family, channelName(row), row.stream ? '流式' : '非流式'].join(' · '),
         '思考控制 ' + pick(modes,row.mode) + (row.target == null ? '' : ' · 软目标 ' + number(row.target)),
         '本地请求 ' + routeText(row),

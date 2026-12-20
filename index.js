@@ -4,11 +4,11 @@ import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.8.
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.2';
 import { displayName, mountFloating } from './floating.js?v=2.8.2';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.2';
+import { snapshot, historyPanel } from './history.js?v=2.8.3';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.8.2';
+import { copyDiagnosis } from './reports.js?v=2.8.3';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
@@ -89,7 +89,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.2
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.3
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -110,7 +110,6 @@ panel.innerHTML = `
    <small>适用于酒馆 1.13.0–1.19.1。</small>
    <div data-termux hidden>
     <div class="line"><b>安卓 · Termux 安装</b><button type="button" data-termux-show aria-expanded="false">查看命令</button></div>
-    <small>仅限本机运行的酒馆。自动备份并安装，不用选文件夹。</small>
     <textarea hidden readonly aria-label="Termux 安装命令" spellcheck="false" rows="4"></textarea>
     <div class="patch-actions"><button type="button" class="primary" data-termux-copy>复制安装命令</button></div>
     <small data-termux-status role="status">在 Termux 新会话中粘贴并回车，成功后重启酒馆。</small>
@@ -226,7 +225,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.2</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.3</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
