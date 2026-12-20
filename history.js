@@ -1,9 +1,10 @@
-import { fingerprint } from './profiles.js?v=2.8.0-beta.1';
-import { showAdvice } from './advice.js?v=2.8.0-beta.1';
-import { phase, fragmentEstimate } from './core.js?v=2.8.0-beta.1';
-import { channelName, renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.8.0-beta.1';
+import { fingerprint } from './profiles.js?v=2.8.0-beta.2';
+import { validLock, lockName, outlineNote } from './locks.js?v=2.8.0-beta.2';
+import { showAdvice } from './advice.js?v=2.8.0-beta.2';
+import { phase, fragmentEstimate } from './core.js?v=2.8.0-beta.2';
+import { channelName, renderComparison, routes, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.8.0-beta.2';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.8.0-beta.1';
+import { copyDiagnosis, summarize } from './reports.js?v=2.8.0-beta.2';
 
 const key = 'puppyThinkLess.stats.v2';
 const limit = 50;
@@ -14,11 +15,13 @@ export function snapshot(r, duration) {
     return {
         profileId:r.profileId, channelId:r.channelId,
         tagId:r.protect ? fingerprint(r.tagMode==='manual' ? r.tagName : 'auto:'+JSON.stringify(r.tagOptions || [])) : undefined,
-        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openrouter: !!r.openrouter, status: phase(r, true),
+        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openai: !!r.openai, openrouter: !!r.openrouter, status: phase(r, true),
         family: ['Neon','Carbon'].includes(r.family) ? r.family : undefined,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
         fragmentEstimate: fragmentEstimate(r),
         outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent, composition:!!r.composition,
+        lock:r.composition && validLock(r.lock) ? r.lock : undefined, lockSkipped:!!r.lockSkipped,
+        expectedHeadings:r.outline?.length, foundHeadings:r.foundHeadings,
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,
         words: r.words, chars: r.chars, sections:r.sections, protection:r.protection, closed: !!r.closed,
         protect: !!r.protect, malformed: !!r.malformed, ambiguous: !!r.ambiguous, stream: !!r.stream, route: r.route,
@@ -82,9 +85,10 @@ export function historyPanel(root, onDelete, profile) {
         const comparing = tab === 'compare';
         find('[data-recent]').setAttribute('aria-pressed', String(tab === 'recent'));
         find('[data-compare]').setAttribute('aria-pressed', String(comparing));
-        const comparable = comparing ? rows.filter(row => row.route) : [];
+        const current = comparing && profile()?.id;
+        const comparable = comparing ? rows.filter(row => row.route && (!current || row.profileId===current)) : [];
         note.textContent = comparing && !comparable.length ? '暂无可对比的记录。生成一条新回复后再来看看。' :
-            comparing ? '最近 50 条记录中仅对比 2.0 起的样本。耗时和思考取完成样本的中位数，括号内为有效样本数。思考只计接口实测。缺标签、未闭合或截断均不达标。' :
+            comparing ? (current ? '当前模型、预设和渠道' : '全部渠道')+' · 最近 50 条。首字和原生用量取完成样本的中位数，括号为有效次数。缺失用量不计入。缺标签、未闭合、截断或编号未核齐均不达标。' :
             !persistent ? '本地存储不可用，仅保留本页记录' :
             rows.length ? '本浏览器最近 50 条 · 不保存聊天原文' : '暂无记录，生成结束后自动保存';
         list.replaceChildren();
@@ -121,8 +125,9 @@ export function historyPanel(root, onDelete, profile) {
             const parts = [];
             if (row.family) parts.push(row.family);
             if (row.route) parts.push(routes[row.route]);
-            if (row.protect && row.protection) parts.push(protectionNames[row.protection]);
-            if (row.composition) parts.push('内置思维链锁');
+            if (row.mode !== 'observe' && row.protect && row.protection) parts.push(protectionNames[row.protection]);
+            if (row.composition) parts.push('思维链锁 · '+lockName(row.lock));
+            else if (row.lockSkipped) parts.push('思维链锁未写入');
             if (row.hintMissing) parts.push('提示词未确认');
             if (row.first == null && row.localAt != null) parts.push('酒馆出字约 ' + sec(row.localAt));
             if (row.total != null) parts.push('输出总计 ' + row.total + ' tokens');
@@ -131,6 +136,7 @@ export function historyPanel(root, onDelete, profile) {
             if (report) parts.push('思维链 ' + report.amount, ...(report.percent == null ? [] : [report.percent + '%']), report.detail);
             else if (row.protect ?? (row.words > 0)) parts.push('预设 ' + (row.sections > 1 ? row.sections + ' 段合计 ' : '') + (row.chars ?? '—') + (row.words ? ' / ' + row.words : '') + ' 字' +
                 (row.ambiguous ? '（多标签）' : row.chars == null ? '（未识别）' : row.malformed ? '（嵌套异常）' : !row.closed ? '（未闭合）' : row.chars < row.words ? '（不足）' : '（已闭合）'));
+            if (!report && outlineNote(row)) parts.push(outlineNote(row));
             extra.textContent = parts.join(' · ');
             const delivery = document.createElement('small');
             delivery.textContent = '响应头 ' + measured(row.headersAt) + ' · 首块 ' + measured(row.packetAt) + ' · 显示 ' + measured(row.displayAt);

@@ -1,9 +1,10 @@
-import { vertexPrefixPlan } from './vertex-prefix.js?v=2.8.0-beta.1';
+import { vertexPrefixPlan } from './vertex-prefix.js?v=2.8.0-beta.2';
+import { validLock, lockName, customLock, writingFooter, outlineOf, countHeading } from './locks.js?v=2.8.0-beta.2';
 
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
-    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', composition:false, vertexPrefix:false,
+    transport: 'standard', tagMode: 'auto', tagName: 'story-record', protection:'normal', composition:false, lock:'classic', vertexPrefix:false,
 };
 
 export function modelFamily(model) {
@@ -28,9 +29,27 @@ export function isOpenRouter(data) {
 }
 
 export function matches(data, settings) {
-    if (!['custom','vertexai','openrouter'].includes(data?.chat_completion_source) || typeof data.model !== 'string') return false;
+    if (!['custom','openai','vertexai','openrouter'].includes(data?.chat_completion_source) || typeof data.model !== 'string') return false;
     const id = data.model.trim().toLowerCase();
-    return Boolean(id) && (id === settings.alias.trim().toLowerCase() || !!modelFamily(id));
+    return Boolean(id) && (id === settings.alias?.trim().toLowerCase() || !!modelFamily(id));
+}
+
+// Statistics have a wider scope than request modification. "observe" is
+// derived for one request only, never stored as the user's selected mode.
+export function requestSettings(data, s, yaml) {
+    if (s.mode === 'off') return;
+    const source = data?.chat_completion_source;
+    if (!['openai','custom'].includes(source)) return matches(data,s) ? s : undefined;
+    let control = matches(data,s);
+    if (control && source === 'custom' && data.custom_include_body) {
+        try {
+            const body = parseBody(data.custom_include_body,yaml);
+            if (Object.hasOwn(body,'model') && body.model !== data.model) control = false;
+        } catch { control = false; }
+    }
+    if (control) return s;
+    if (!s.monitor || data.json_schema || ['quiet','impersonate'].includes(data.type)) return;
+    return {...s,mode:'observe',protection:'check',usage:false,resume:false,composition:false,vertexPrefix:false};
 }
 
 const tagPattern = /^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u;
@@ -43,6 +62,7 @@ export function parseTagName(value) {
 export function normalize(old = {}) {
     const s = { ...defaults, ...old };
     s.composition = old.composition === true;
+    if (!validLock(s.lock)) s.lock='classic';
     s.vertexPrefix = old.vertexPrefix === true;
     s.monitor ??= defaults.monitor;
     if (!old.revision && [32,64].includes(Number(s.budget))) s.budget = 0;
@@ -154,15 +174,15 @@ function presetBounds(text, names) {
 
 // Only use one explicit, closed output template. A heading elsewhere in a
 // character card, a chat turn or a rival template isn't a section quota.
-function templateSections(messages, name, footerTag) {
+function templateBody(messages, name, footer) {
     if (!name || !/^[\p{L}][\p{L}\p{N}_.:-]{0,47}$/u.test(name)) return 0;
     const tag = name.replaceAll('.', '\\.');
     const marker = new RegExp('<(/?)' + tag + '(?:\\s+[^<>\\n]{0,160})?>', 'giu');
     let body;
     for (const original of presetTexts(messages)) {
         // The final instruction mentions the opening tag, but isn't another template.
-        const text = footerTag && original.includes('<composition_session>')
-            ? original.replace(compositionFooter(footerTag),'') : original;
+        const text = footer ? original.replace(footer,'')
+            .replaceAll('若预设要求输出<'+name+'> 中的可见创作记录','') : original;
         let start;
         for (const hit of text.matchAll(marker)) {
             if (body != null) return 0;
@@ -176,6 +196,9 @@ function templateSections(messages, name, footerTag) {
         }
         if (start != null && body == null) return 0;
     }
+    return body;
+}
+function templateSections(body) {
     if (!body || /[0-9０-９零〇一二三四五六七八九两十百千万]\s*(?:个)?(?:汉)?字|任选|可选|按需|二选一|择一/.test(body)) return 0;
     const lines = body.split(/\r?\n/).map(line => line.trim().replace(/^[#>*\s-]+/, ''));
     // Never add nested Steps to their parent Phase count.
@@ -186,7 +209,8 @@ function templateSections(messages, name, footerTag) {
     return 0;
 }
 
-function compositionFooter(name) {
+function compositionFooter(name,s) {
+    if (s.lock && s.lock!=='classic') return writingFooter(name,s);
     return `<composition_session>
   <preparation status="complete"/>
   <document name="${name}" status="pending" scope="full"/>
@@ -208,23 +232,42 @@ export function compositionEnabled(s) {
     return s.composition === true && s.preserve && s.mode !== 'off' && s.protection !== 'check';
 }
 
-function resolveFooter(messages, type, tags) {
+function resolveFooter(messages, type, tags, s) {
     if (['continue','quiet','impersonate'].includes(type)) return {footerTag:'',footerSkip:'非新回复'};
     const name = tags.length===1 ? parseTagName(tags[0]) : '';
     if (!name) return {footerTag:'',footerSkip:tags.length>1 ? '多个候选' : '未识别标签'};
+    const footer=compositionFooter(name,s);
+    if (!footer) return {footerTag:'',footerSkip:'请重新选择底部'};
     for (const text of presetTexts(messages,true)) {
-        if (/<composition_session\b/i.test(text) && !text.includes(compositionFooter(name))) {
+        if (/<composition_session\b/i.test(text) && !text.includes(footer)) {
             return {footerTag:'',footerSkip:'预设已有创作底部'};
         }
     }
-    return {footerTag:name,footerSkip:''};
+    return {footerTag:name,footerSkip:'',footer};
+}
+
+// Never treat user-authored footer instructions as part of the preset on
+// the second pass (after ST has assembled the outbound request).
+function withoutCustomFooter(messages,s) {
+    if (!customLock(s)) return messages;
+    const clean = text => {
+        if (typeof text!=='string') return text;
+        const name = text.match(/<document name="([^"]{1,48})" status="pending" scope="full"\/>/)?.[1];
+        return name && tagPattern.test(name) ? text.replace(compositionFooter(name,s),'') : text;
+    };
+    return messages.map(m=>!['system','developer'].includes(m?.role) ? m : {...m,content:
+        Array.isArray(m.content) ? m.content.map(p=>p?.text ? {...p,text:clean(p.text)} : p) : clean(m.content)});
 }
 
 export function withPresetMinimum(s, messages, type) {
     const compose = compositionEnabled(s);
     if (!s.preserve || (!s.words && !compose) || !Array.isArray(messages)) return s;
+    if (compose) messages=withoutCustomFooter(messages,s);
     const tags = s.tagMode === 'auto' ? tagCandidates(messages,compose) : [s.tagName || defaults.tagName];
-    if (compose) s = {...s,...resolveFooter(messages,type,tags)};
+    if (compose) s = {...s,...resolveFooter(messages,type,tags,s),tagOptions:tags};
+    const visibleTag = tags.length === 1 ? tags[0] : undefined;
+    const body = s.footerTag || s.protection==='full' ? templateBody(messages,visibleTag,s.footer) : '';
+    if (s.footerTag) s.outline = outlineOf(body);
     if (!s.words) return s;
     const names = new Set(tags.map(t => t.toLowerCase()));
     let min = 0, max = Infinity;
@@ -236,8 +279,7 @@ export function withPresetMinimum(s, messages, type) {
     // Keep the user's floor when the preset's own ranges contradict each other.
     if (s.protection === 'full') {
         const words = min > max ? s.words : Math.max(min, s.words);
-        const visibleTag = tags.length === 1 ? tags[0] : undefined;
-        const sections = !min && max === Infinity ? templateSections(messages, visibleTag, s.footerTag) : 0;
+        const sections = !min && max === Infinity ? templateSections(body) : 0;
         return {...s, words, lengthConflict: min > max || words > max, visibleTag, sections};
     }
     // With contradictory rules, leave the preset intact and avoid adding a third number.
@@ -275,13 +317,16 @@ function baseInstructions(s) {
             lines.push('逐项写全预设指定的可见栏目，在相应分段展开具体情节依据、角色动机和前后衔接。各段分别遵循原定要求，避免合并、用摘要替代或重复凑字。每段标签完整闭合。');
         }
     }
+    if (s.footerTag && s.lock && s.lock!=='classic') {
+        return [lines.slice(0,prefix).join('\n'), lines.slice(prefix).join('\n')];
+    }
     return [lines.join('\n')];
 }
 
 function instructionParts(s) {
     const parts = baseInstructions(s);
     if (compositionEnabled(s) && s.footerTag && tagPattern.test(s.footerTag)) {
-        return [parts[0],parts[1],compositionFooter(s.footerTag)];
+        return [parts[0],parts[1],s.footer || compositionFooter(s.footerTag,s)];
     }
     return parts;
 }
@@ -366,7 +411,9 @@ function routerConflict({reasoning = {}, ...rest}) {
 
 // Classify only what ST is about to send. Never infer the upstream result.
 export function routeOf(d, s, yaml) {
+    if (s.mode === 'observe') return 'observe';
     if (s.mode === 'prompt' || s.mode === 'preset') return 'prompt';
+    if (d.chat_completion_source === 'openai') return d.reasoning_effort === 'low' ? 'openai' : 'skip';
     if (d.chat_completion_source === 'vertexai') {
         return d.puppy_neon && d.puppy_neon_low && d.reasoning_effort === 'low' ? 'vertex' : 'skip';
     }
@@ -404,6 +451,13 @@ export function prepare(d, s, yaml, effective, ctx) {
             patch.puppy_neon_low = true;
             patch.reasoning_effort = 'low';
             notes.push('请求 LOW · 需后端支持');
+        }
+    } else if (d.chat_completion_source === 'openai') {
+        // Native OpenAI ignores custom YAML and can filter effort by model.
+        notes.push('OpenAI');
+        if (low) {
+            patch.reasoning_effort = 'low';
+            notes.push('已请求 LOW，转发未确认');
         }
     } else if (d.chat_completion_source === 'openrouter') {
         // ST maps this field to reasoning.effort and include_reasoning to
@@ -467,7 +521,7 @@ export function prepare(d, s, yaml, effective, ctx) {
     if (plan.footerSkip) notes.push('已跳过思维链锁（'+plan.footerSkip+'）');
     if ((head || tail || footer) && Array.isArray(d.messages)) {
         patch.messages = addHints(d.messages,head,tail,footer);
-        if (footer) notes.push('内置思维链锁 <'+plan.footerTag+'>');
+        if (footer) notes.push('内置思维链锁 <'+plan.footerTag+'> · '+lockName(plan.lock));
         if (s.mode === 'direct') notes.push('直接创作');
         if (['soft','prompt'].includes(s.mode)) notes.push('软目标 ' + s.budget);
         if (s.preserve && s.protection !== 'check') notes.push(s.protection === 'full' ? '完整保护' : s.protection === 'strong' ? '加强保护' : '标准保护');
@@ -573,6 +627,7 @@ export function countPreset(r, text) {
                 const selected = auto ? (options.length ? options.find(k => k.toLowerCase() === name)
                     : recognizable.test(name) && name) : (r.tagName || defaults.tagName);
                 if (r.matchedTag && name === '/' + r.matchedTag.toLowerCase() && r.chars != null && !r.closed) {
+                    countHeading(r,'\n');
                     r.closed = true;
                 } else if (selected && name === selected.toLowerCase() && !tag.endsWith('/')) {
                     if (r.matchedTag && name !== r.matchedTag.toLowerCase()) {
@@ -599,7 +654,10 @@ export function countPreset(r, text) {
             tag = '';
         }
         if (r.closed && c.trim()) r.afterPreset = true;
-        if (!r.closed && r.chars != null && /[\p{L}\p{N}]/u.test(c)) r.chars++;
+        if (!r.closed && r.chars != null) {
+            if (r.outline) countHeading(r,c);
+            if (/[\p{L}\p{N}]/u.test(c)) r.chars++;
+        }
     }
     if (tag) r.tag = tag;
     else delete r.tag;
@@ -795,7 +853,7 @@ export function compare(r, done) {
         if (r.statsLost) return '未读取到思考用量';
         if (r.failure || r.error) return '统计不可用';
         if (r.total != null || r.candidates != null) return '未返回思考分项';
-        return r.stream && !r.vertex && !r.openrouter && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
+        return r.stream && !r.vertex && !r.openrouter && !r.openai && r.mode !== 'observe' && !r.requested ? '未返回，可开启下方流式用量' : '接口未返回思考用量';
     }
     if (!done) return '接口已回传用量';
     if (r.resumeState || r.failure || r.error || r.statsLost || r.unconfirmed || r.finish === 'length' || r.finish === 'content_filter') return '仅为已回传用量';

@@ -1,15 +1,31 @@
-import { channelName, groups, routes, time } from './insights.js?v=2.8.0-beta.1';
+import { channelName, groups, routes, time } from './insights.js?v=2.8.0-beta.2';
 
 export function advise(rows,profile) {
     if (!profile?.id) return [];
-    const recent = rows.filter(r=>r.profileId===profile.id && r.protect && r.words>0 && r.route && r.route!=='skip' &&
-        !r.hintMissing && ['已完成','达到输出上限'].includes(r.status));
+    const recent = rows.filter(r=>r.mode!=='observe' && r.profileId===profile.id && r.protect && r.words>0 && r.route && r.route!=='skip' &&
+        !r.hintMissing && !r.lockSkipped && ['已完成','达到输出上限'].includes(r.status));
     const last = recent[0];
     if (!last) return [];
     const matched = recent.filter(r=>r.words===last.words && r.stream===last.stream && r.tagId===last.tagId);
-    return groups(matched.map(r=>r.ambiguous ? {...r,closed:false} : r))
-        .filter(g=>g.firstN>=3 && g.pass>0)
-        .sort((a,b)=>b.pass/b.checked-a.pass/a.checked || a.first-b.first);
+    const candidates=groups(matched).filter(g=>g.ok>=3 && g.pass>0);
+    // Compare actual usage only when every tied strategy has enough samples.
+    // A missing breakdown is never a zero or a reason to favour that strategy.
+    for (const g of candidates) {
+        const peers=candidates.filter(p=>g.pass*p.checked===p.pass*g.checked);
+        g.byUsage=peers.every(p=>p.exactN>=3);
+        g.byTime=peers.every(p=>p.firstN>=3);
+    }
+    return candidates.sort(rank);
+}
+
+function rank(a,b) {
+    return b.pass/b.checked-a.pass/a.checked ||
+        (a.byUsage && a.thoughts-b.thoughts) || (a.byTime && a.first-b.first) || 0;
+}
+
+function summary(g) {
+    return '达标 '+g.pass+'/'+g.checked+' · 原生 '+(g.exactN ? g.thoughts+' T（'+g.exactN+' 次）' : '—')+
+        ' · 首字 '+time(g.first)+'（'+g.firstN+' 次）';
 }
 
 export function channels(rows) {
@@ -17,7 +33,7 @@ export function channels(rows) {
     for (const row of rows) {
         if (!row.channelId) continue;
         const key=row.channelId;
-        if (!map.has(key)) map.set(key,{key,vertex:row.vertex,openrouter:row.openrouter,routes:new Map(),count:0,ok:0,stream:0,thoughts:0,usage:0});
+        if (!map.has(key)) map.set(key,{key,vertex:row.vertex,openai:row.openai,openrouter:row.openrouter,routes:new Map(),count:0,ok:0,stream:0,thoughts:0,usage:0});
         const entry=map.get(key);
         entry.count++;
         const route=row.route;
@@ -47,15 +63,14 @@ export function showAdvice(box,rows,profile) {
     if (!profile?.id) {
         card('智能推荐 · 暂无可比配置','请先选择模型和预设，记录将按配置分组。');
     } else {
-        const rule='同渠道、模型和预设，按最近一次的篇幅目标、标签设置和流式方式比较。每组至少 3 次完成且测得首字，至少 1 次达标。';
+        const rule='同渠道、模型和预设，按最近一次的篇幅目标、标签设置和流式方式比较。每组至少 3 次完成且至少 1 次达标。';
         if (picks.length<2) card('智能推荐 · 等待更多样本',rule,'目前有 '+picks.length+' 组可用，需至少 2 组。');
         else {
             const [a,b]=picks;
-            const tie=a.pass*b.checked===b.pass*a.checked && a.first===b.first;
-            card(tie?'智能推荐 · 两组表现相同':'智能推荐 · 优先试试',...a.name.split('\n'),
-                '可见段落达标 '+a.pass+'/'+a.checked+' · 首字中位 '+time(a.first)+'（'+a.firstN+' 次）',
-                '另一组 · '+b.name.replace('\n',' · '),'达标 '+b.pass+'/'+b.checked+' · 首字中位 '+time(b.first)+'（'+b.firstN+' 次）',
-                '优先比较达标率，再比较首字。未闭合和截断计为未达标。'+rule);
+            const tie=rank(a,b)===0;
+            card(tie?'智能推荐 · 暂无明显优势':'智能推荐 · 优先试试',...a.name.split('\n'),summary(a),
+                '另一组 · '+b.name.replace('\n',' · '),summary(b),
+                '先看达标率，同分再比原生用量、首字时间的中位数。任一同分组不足 3 次实测就跳过该指标。'+rule);
         }
     }
     const logs=channels(rows);

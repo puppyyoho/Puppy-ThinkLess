@@ -1,3 +1,5 @@
+import { lockName, outlineNote } from './locks.js?v=2.8.0-beta.2';
+
 const timingFields = [
     ['发出请求','start'], ['收到响应头','headersAt'], ['首个数据块','packetAt'],
     ['首个推理片段','reasoningAt'], ['正文首字','first'], ['酒馆正文出现','displayAt'],
@@ -60,12 +62,12 @@ export function presetCheck(r, done) {
         : !r.closed ? (done ? '缺少闭合标签' : '写入中')
         : !r.chars ? '预设段落为空' : r.chars < r.words ? '还差 ' + (r.words - r.chars) + ' 字'
         : r.words ? '字数达标，标签已闭合' : '标签已闭合';
-    return '预设记录 ' + measured + issue;
+    return ['预设记录 ' + measured + issue, done && outlineNote(r)].filter(Boolean).join(' · ');
 }
 
-export const channelName = row => row.vertex ? 'Vertex AI' : row.openrouter ? 'OpenRouter' : 'OpenAI 兼容';
-export const routes = {openrouter:'OpenRouter', standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
-export const modes = { low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
+export const channelName = row => row.vertex ? 'Vertex AI' : row.openai ? 'OpenAI' : row.openrouter ? 'OpenRouter' : 'OpenAI 兼容';
+export const routes = {observe:'未修改请求', openai:'OpenAI · LOW 转发未确认', openrouter:'OpenRouter', standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
+export const modes = { observe:'仅统计', low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
 export const protectionNames = { check:'仅统计', normal:'标准保护', strong:'加强保护', full:'完整保护' };
 
 // Only report on a measured, unambiguous visible section. The caller supplies
@@ -78,16 +80,22 @@ export function fullReport(r, status) {
     const result = status !== '已完成' ? (status === '达到输出上限' ? '可能截断' : '回复未确认完整')
         : !r.chars ? '段落为空' : r.chars < r.words ? '还差 ' + (r.words - r.chars) + ' 字'
         : r.words ? '字数达标' : '';
-    return {amount, percent, detail:[closed, result].filter(Boolean).join(' · '),
-        passed:status === '已完成' && !!r.closed && r.chars > 0 && r.chars >= r.words};
+    return {amount, percent, detail:[closed, result, outlineNote(r)].filter(Boolean).join(' · '),
+        passed:status === '已完成' && !!r.closed && r.chars > 0 && r.chars >= r.words && !outlineNote(r)};
 }
 export function strategy(row) {
+    if (row.mode === 'observe') {
+        return channelName(row) + ' · ' + modes.observe + '\n' + (row.stream ? '流式' : '非流式');
+    }
     const target = row.target == null ? '' : ' ' + row.target;
     const expected = row.protect ? ' · ' + (protectionNames[row.protection] || '保护') + ' · ' + (row.words || '仅标签') + (row.words ? ' 字' : '') : '';
     const route = (routes[row.route] || '未知') + (row.hintMissing ? ' · 提示词未确认' : '');
-    const channel = row.route === 'vertex' ? route : row.vertex ? 'Vertex ' + route : row.openrouter && row.route !== 'openrouter' ? 'OpenRouter ' + route : route;
+    const channel = row.route === 'vertex' ? route : row.vertex ? 'Vertex ' + route
+        : row.openai && row.route !== 'openai' ? 'OpenAI ' + route
+        : row.openrouter && row.route !== 'openrouter' ? 'OpenRouter ' + route : route;
     return [row.family || '别名',channel,(modes[row.mode] || '') + target].join(' · ')
-        + '\n' + (row.stream ? '流式' : '非流式') + expected + (row.composition ? ' · 内置思维链锁' : '');
+        + '\n' + (row.stream ? '流式' : '非流式') + expected
+        + (row.composition ? ' · '+lockName(row.lock) : row.lockSkipped ? ' · 锁未写入' : ' · 未开锁');
 }
 function median(values) {
     const a = values.filter(Number.isFinite).sort((x,y)=>x-y);
@@ -106,7 +114,8 @@ export function groups(rows) {
         const first = good.map(i => i.first).filter(Number.isFinite);
         const exact = good.map(i => i.thoughts).filter(Number.isFinite);
         const checked = items.filter(i => i.protect && i.words > 0);
-        const pass = checked.filter(i => i.status === '已完成' && i.closed && !i.malformed && i.chars >= i.words);
+        const pass = checked.filter(i => i.status === '已完成' && i.closed && !i.malformed && !i.ambiguous &&
+            i.chars >= i.words && !outlineNote(i));
         return {name, total:items.length, ok:good.length, first:median(first), firstN:first.length,
             thoughts:median(exact), exactN:exact.length, pass:pass.length, checked:checked.length};
     });
@@ -121,7 +130,7 @@ export function renderComparison(box, rows) {
         const settings = document.createElement('small');
         settings.textContent = conditions + ' · 完成 ' + g.ok + '/' + g.total;
         const metric = document.createElement('small');
-        metric.textContent = '首字 ' + time(g.first) + '（' + g.firstN + '） · 思考 ' + (g.thoughts ?? '—') + ' T（' + g.exactN + '）';
+        metric.textContent = '首字 ' + time(g.first) + '（' + g.firstN + '） · 原生 ' + (g.thoughts ?? '—') + ' T（' + g.exactN + '）';
         const result = document.createElement('small');
         const rate = g.checked ? Math.round(100 * g.pass / g.checked) + '%（' + g.pass + '/' + g.checked + '）' : '—';
         result.textContent = '预设达标 ' + rate;

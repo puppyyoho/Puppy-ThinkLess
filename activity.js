@@ -1,5 +1,5 @@
-import { blank, dayKey, identity, timingPrefs, intervals, openJournal, owner } from './journal.js?v=2.8.0-beta.1';
-import { countOutput } from './core.js?v=2.8.0-beta.1';
+import { blank, dayKey, identity, timingPrefs, intervals, openJournal, owner } from './journal.js?v=2.8.0-beta.2';
+import { countOutput } from './core.js?v=2.8.0-beta.2';
 
 const heartbeat = 15000;
 

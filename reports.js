@@ -1,4 +1,5 @@
-import { channelName, routes, modes, protectionNames, time } from './insights.js?v=2.8.0-beta.1';
+import { channelName, routes, modes, protectionNames, time } from './insights.js?v=2.8.0-beta.2';
+import { lockName, outlineNote } from './locks.js?v=2.8.0-beta.2';
 
 const number = n => Number.isFinite(n) ? n : '—';
 const pick = (table, key) => Object.hasOwn(table, key) ? table[key] : '—';
@@ -9,23 +10,25 @@ const statuses = ['已完成','已停止','酒馆流中断','请求中断','接�
 // Only copy known labels and numeric measurements. Never copy arbitrary DOM or server text.
 export function diagnosis(row) {
     const status = statuses.includes(row.status) || /^HTTP \d{3}$/.test(row.status) ? row.status : '—';
-    const family = ['Neon','Carbon'].includes(row.family) ? row.family : '自定义';
+    const family = row.mode === 'observe' ? '其他模型' : ['Neon','Carbon'].includes(row.family) ? row.family : '自定义';
     if (row.idle) return [
-        'Puppy ThinkLess 2.8.0-beta.1 · 暂无本轮数据',
+        'Puppy ThinkLess 2.8.0-beta.2 · 暂无本轮数据',
         family + ' · ' + channelName(row),
         '统计开关 ' + (row.monitor ? '开' : '关'),
         '思考控制 ' + (row.mode === 'off' ? '关闭' : pick(modes,row.mode)),
-        '当前设置 ' + (row.vertex ? 'Vertex 原生' : row.openrouter ? routes.openrouter : pick(routes,row.transport)),
+        '当前设置 ' + (row.mode === 'observe' ? routes.observe : row.openai ? 'OpenAI 原生' : row.vertex ? 'Vertex 原生' : row.openrouter ? routes.openrouter : pick(routes,row.transport)),
         '篇幅保护 ' + (row.protect ? pick(protectionNames,row.protection) : '关闭'),
     ].join('\n');
     const usage = row.thoughts == null ? '未收到分项' : number(row.thoughts) + ' tokens';
     const tag = row.ambiguous ? '多标签' : row.malformed ? '嵌套异常' : row.chars == null ? '未识别' : row.closed ? '已闭合' : '未闭合';
     return [
-        'Puppy ThinkLess 2.8.0-beta.1 · ' + status,
+        'Puppy ThinkLess 2.8.0-beta.2 · ' + status,
         [family, channelName(row), row.stream ? '流式' : '非流式'].join(' · '),
         '思考控制 ' + pick(modes,row.mode) + (row.target == null ? '' : ' · 软目标 ' + number(row.target)),
         '本地请求 ' + pick(routes,row.route) + (['standard','vertex','google','openrouter'].includes(row.route) ? ' LOW' : ''),
         '提示词 ' + (row.hintMissing ? '未确认' : row.hintSent ? '已写入' : '未追加'),
+        row.composition ? '思维链锁 '+lockName(row.lock) : row.lockSkipped && '思维链锁未写入',
+        outlineNote(row),
         '篇幅保护 ' + (row.protect ? pick(protectionNames,row.protection) : '关闭'),
         row.protect && '预设段落 ' + number(row.chars) + (row.words ? ' / ' + number(row.words) : '') + ' 字 · ' + tag,
         '原生思考 ' + usage + ' · 输出总计 ' + number(row.total),

@@ -278,6 +278,18 @@
 :host [data-tag] [data-page] { min-height: 36px; font-size: 13px; font-weight: 500; }
 :host [data-tag] .pt-composition { margin:6px 0 0; border-top:1px solid var(--line); }
 :host #pt-footer-note { overflow-wrap:anywhere; }
+:host [data-page=lock] span { max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+:host [data-lock-editor] { margin-top:10px; }
+:host [data-lock-editor] summary { min-height:32px; font-size:14px; color:var(--main); font-weight:650; }
+:host [data-lock-editor] label { display:block; margin:10px 0 5px; font-size:13px; }
+:host #pt-lock-name, :host #pt-lock-text { display:block; width:100%; background:var(--raised); padding:9px; border-radius:9px; border:1px solid var(--line); color:var(--ink); font:inherit; font-size:13px; line-height:1.6; resize:vertical; }
+:host [data-save-lock] { width:100%; padding:10px; color:var(--on-main); background:var(--main); font-weight:650; border-radius:10px; margin-top:10px; }
+:host [data-lock-feedback] { color:var(--danger); }
+:host [data-saved-locks] > div { display:grid; grid-template-columns:minmax(0,1fr) auto auto; border-radius:12px; margin:7px 0; background:var(--surface); }
+:host [data-saved-locks] button { color:var(--muted); font-size:12px; padding:9px; }
+:host [data-saved-locks] button[aria-pressed] { font-size:14px; font-weight:650; color:var(--ink); text-align:left; overflow-wrap:anywhere; }
+:host [data-saved-locks] button[aria-pressed=true] { color:var(--main); }
+:host [data-saved-locks] > div:has([aria-pressed=true]) { background:var(--field); box-shadow:inset 0 0 0 1px var(--edge); }
 :host [data-vertex-prefix] .switch { border-top:1px solid var(--line); padding-top:4px; margin-bottom:2px; }
 :host [data-page=tagMode] span { max-width: 65%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :host .manual-tag { margin: 8px 0 18px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }

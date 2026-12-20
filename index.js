@@ -1,16 +1,17 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, matches, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.1';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.8.0-beta.1';
-import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.1';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.0-beta.2';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, protectionNames } from './insights.js?v=2.8.0-beta.2';
+import { displayName, mountFloating } from './floating.js?v=2.8.0-beta.2';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.1';
-import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.1';
+import { snapshot, historyPanel } from './history.js?v=2.8.0-beta.2';
+import { stallGuard, trackOutput } from './resume.js?v=2.8.0-beta.2';
 
-import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.0-beta.1';
-import { copyDiagnosis } from './reports.js?v=2.8.0-beta.1';
+import { createMemory, profileFor, connectionFor, savedTags, fingerprint } from './profiles.js?v=2.8.0-beta.2';
+import { locks, lockName, customLock } from './locks.js?v=2.8.0-beta.2';
+import { copyDiagnosis } from './reports.js?v=2.8.0-beta.2';
 
-import { trackActivity } from './activity.js?v=2.8.0-beta.1';
-import { mountJournal } from './journal-view.js?v=2.8.0-beta.1';
+import { trackActivity } from './activity.js?v=2.8.0-beta.2';
+import { mountJournal } from './journal-view.js?v=2.8.0-beta.2';
 
 const context = () => SillyTavern.getContext();
 const ctx = context();
@@ -25,6 +26,7 @@ const base = ctx.extensionSettings[key] = normalize(saved);
 // Before 2.1, LOW alone never appended a prompt, even with counting enabled.
 if (saved.mode === 'low' && saved.protection == null) base.protection = 'check';
 const tagLibrary = savedTags(base);
+if (!Array.isArray(base.lockLibrary)) base.lockLibrary=[];
 const memory = createMemory(base);
 const s = memory.view;
 memory.select(profileFor(ctx));
@@ -54,7 +56,7 @@ host.id = 'puppy-thinkless';
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.1', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.0-beta.2', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -81,7 +83,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β1
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8 β2
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -113,6 +115,7 @@ panel.innerHTML = `
     <button type="button" data-page="tagMode">标签识别<span></span>${chevron}</button>
     <small data-protect-note></small>
     <label class="switch pt-composition">使用内置思维链锁<input type="checkbox" role="switch" data-k="composition" aria-describedby="pt-footer-note"></label>
+    <button type="button" data-page="lock" hidden>思维链锁策略<span></span>${chevron}</button>
     <small id="pt-footer-note"></small>
    </div>
    <div data-vertex-prefix hidden>
@@ -190,16 +193,30 @@ panel.innerHTML = `
    </div>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
-   <small>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
+   <small data-usage-note>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI 兼容 / OpenRouter / Vertex AI · v2.8.0-beta.1</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.0-beta.2</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
   <div class="picker-head"><button type="button" data-return>‹ 返回</button><h3 id="pt-page-name"></h3></div>
   <div data-choices></div>
+  <div data-lock-editor hidden>
+   <div data-saved-locks></div>
+   <details class="manual-tag">
+    <summary>自定义底部${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+    <label for="pt-lock-name">名称</label>
+    <input id="pt-lock-name" placeholder="例如，长篇叙事" maxlength="24" autocomplete="off">
+    <label for="pt-lock-text">写作要求</label>
+    <textarea id="pt-lock-text" rows="6" maxlength="6000" placeholder="例如，在 <{{tag}}> 内按原顺序展开各项，结合当下场景写出人物的变化。"></textarea>
+    <small>{{tag}} 会替换为当前标签名。自动添加开篇状态、标签和篇幅保护。底部共用，改名后另存一份。内容保存在酒馆设置中，启用时随请求发送。</small>
+    <small role="status" data-lock-feedback></small>
+    <button type="button" data-save-lock>保存并使用</button>
+   </details>
+   <small>切换策略不会改变思考参数。在「记录 → 小狗建议」查看达标率和原生用量。</small>
+  </div>
   <div data-appearance hidden>
    <div role="group" aria-label="显示模式" class="scheme">
     <button type="button" data-mode="light">${icon('<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/>',16)}日间</button>
@@ -267,9 +284,10 @@ copy.onclick = () => {
     if (diagnostic) return copyDiagnosis(copy, diagnostic);
     const cfg = context().chatCompletionSettings ?? {};
     const profile = profileFor(context());
+    const passive = observeOnly(cfg);
     copyDiagnosis(copy, {
-        idle:true, openrouter:isOpenRouter(cfg), family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
-        mode:s.mode, monitor:s.monitor, transport:s.transport, protect:s.preserve, protection:s.protection,
+        idle:true, openai:cfg.chat_completion_source === 'openai', openrouter:isOpenRouter(cfg), family:modelFamily(profile?.model), vertex:cfg.chat_completion_source === 'vertexai',
+        mode:passive ? 'observe' : s.mode, monitor:s.monitor, transport:s.transport, protect:s.preserve, protection:passive ? 'check' : s.protection,
     });
 };
 const saveRow = historyPanel(panel, deleted => {
@@ -283,6 +301,8 @@ function showTag() {
     const text = s.tagMode === 'manual' ? '手动 · ' + s.tagName : '自动 · ' + (recognized || tagStatus);
     if (el.textContent !== text) el.textContent = el.title = text;
     const check = s.protection === 'check';
+    $p('[data-page=lock]').hidden = check || !s.composition;
+    $p('[data-page=lock] span').textContent = customLock(s)?.name || lockName(s.lock);
     $p('[data-k=composition]').disabled = check;
     $p('#pt-footer-note').textContent = check ? '仅统计时暂停使用思维链锁。'
         : !s.composition ? ''
@@ -301,27 +321,38 @@ function showProfile() {
         : '选择聊天补全预设和模型后，可分别记住设置。';
     forget.hidden = !memory.saved;
 }
+function observeOnly(cfg) {
+    const source = cfg?.chat_completion_source;
+    if (!['openai','custom'].includes(source)) return false;
+    const model = source === 'openai' ? cfg.openai_model : cfg.custom_model;
+    const data = {chat_completion_source:source, model, custom_include_body:cfg.custom_include_body};
+    return requestSettings(data,{...s,monitor:true},yaml)?.mode === 'observe';
+}
 function sync() {
     showProfile();
     showTag();
     const cfg = context().chatCompletionSettings;
     const vertex = cfg?.chat_completion_source === 'vertexai';
     const router = isOpenRouter(cfg);
+    const native = cfg?.chat_completion_source === 'openai';
+    const passive = observeOnly(cfg);
     const budget = ['soft','prompt'].includes(s.mode);
-    $p('[data-page=mode] span').textContent = modes.find(([k])=>k===s.mode)[1];
+    $p('[data-page=mode]').disabled = passive;
+    $p('[data-page=mode] span').textContent = passive ? (s.monitor ? '仅统计' : '统计已关闭') : modes.find(([k])=>k===s.mode)[1];
     const route = $p('[data-page=transport]');
-    route.hidden = ['off','prompt','preset'].includes(s.mode);
-    route.disabled = vertex || router;
-    route.querySelector('span').textContent = vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
-    $p('[data-route-note]').textContent = [
+    route.hidden = passive || ['off','prompt','preset'].includes(s.mode);
+    route.disabled = native || vertex || router;
+    route.querySelector('span').textContent = native ? 'OpenAI 原生' : vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
+    $p('[data-route-note]').textContent = passive ? '当前模型仅支持统计。可在「更多设置」中开关统计或指定额外模型 ID。' : [
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
         s.mode === 'preset' ? (s.preserve || (vertex && s.vertexPrefix) ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
         : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
         : s.mode === 'off' ? '' : vertex ? '使用 Vertex 原生通道，旧版后端需要配套补丁。'
+        : native ? '向酒馆请求 LOW，是否转发取决于酒馆和模型。'
         : router ? '请求 LOW，推理摘要沿用酒馆设置。'
         : s.transport === 'google' ? '需中转支持 extra_body。关闭推理摘要，仍会有原生思考。' : '',
     ].filter(Boolean).join(' ');
-    $p('[data-soft]').hidden = s.mode === 'off';
+    $p('[data-soft]').hidden = passive || s.mode === 'off';
     $p('[data-vertex-prefix]').hidden = !vertex;
     $p('[data-budget]').hidden = !budget;
     $p('[data-length]').hidden = !s.preserve;
@@ -331,9 +362,9 @@ function sync() {
         : s.words === 0 ? '仅保留预设原有篇幅，不追加字数。'
         : s.protection === 'full' ? '预设要求更多字数时，采用更高的目标。' : '按预设调整本轮目标，同名分段合计字数。';
     $p('[data-zero]').hidden = s.budget !== 0;
-    $p('[data-option]').hidden = !s.monitor || s.mode === 'off' || vertex || router;
-    $p('.resume').hidden = !s.monitor || s.mode === 'off';
-    $p('[data-resume-note]').hidden = !s.resume || !s.monitor || s.mode === 'off';
+    $p('[data-usage-note]').hidden = $p('[data-option]').hidden = passive || native || !s.monitor || s.mode === 'off' || vertex || router;
+    $p('.resume').hidden = passive || !s.monitor || s.mode === 'off';
+    $p('[data-resume-note]').hidden = passive || !s.resume || !s.monitor || s.mode === 'off';
     for (const field of panel.querySelectorAll('[data-k]')) {
         if (field.type === 'checkbox') field.checked = s[field.dataset.k];
         else field.value = s[field.dataset.k];
@@ -363,7 +394,7 @@ function reset() {
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
     for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
     for (const k of ['result','extra','status','preset','estimate']) $p('[data-'+k+']').textContent = '';
-    const budget = ['soft','prompt'].includes(s.mode);
+    const budget = ['soft','prompt'].includes(s.mode) && !observeOnly(context().chatCompletionSettings);
     $p('[data-target]').textContent = budget ? ' / ' + s.budget : '';
     $p('[data-bar]').style.width = '0%';
     $p('[data-length-report]').hidden = true;
@@ -397,6 +428,94 @@ function returnToMain() {
     opener?.focus({preventScroll:true});
 }
 $p('[data-return]').onclick = returnToMain;
+const lockEditor=$p('[data-lock-editor]');
+const lockTitle=$p('#pt-lock-name');
+const lockText=$p('#pt-lock-text');
+const lockFeedback=$p('[data-lock-feedback]');
+let pendingOverwrite;
+function useLock(id) {
+    s.lock=id;
+    changed();
+    returnToMain();
+}
+function editLock(item) {
+    pendingOverwrite=undefined;
+    lockTitle.value=item?.name || '';
+    lockText.value=item?.text || '';
+    lockFeedback.textContent='';
+    const details=lockEditor.querySelector('details');
+    details.open=!!item;
+    if (item) {
+        lockTitle.focus();
+        details.scrollIntoView({block:'nearest'});
+    }
+}
+function renderLocks() {
+    const list=$p('[data-saved-locks]');
+    list.replaceChildren();
+    for (const item of base.lockLibrary) {
+        if (!customLock({...s,lock:item?.id})) continue;
+        const row=document.createElement('div');
+        const button=(label,action)=>{
+            const b=document.createElement('button');
+            b.type='button';
+            b.textContent=label;
+            b.onclick=action;
+            row.append(b);
+            return b;
+        };
+        const choose=button(item.name,()=>useLock(item.id));
+        choose.setAttribute('aria-pressed',String(s.lock===item.id));
+        choose.title=lockName(item.id);
+        const suffix=document.createElement('small');
+        suffix.textContent=lockName(item.id);
+        choose.append(suffix);
+        button('编辑',()=>editLock(item));
+        const del=button('删除',()=>{
+            if (del.textContent!=='确认删除') {
+                del.textContent='确认删除';
+                setTimeout(()=>{del.textContent='删除';},3500);
+                return;
+            }
+            base.lockLibrary.splice(base.lockLibrary.indexOf(item),1);
+            for (const cfg of [base,s,...Object.values(base.profiles)]) {
+                if (cfg?.lock===item.id) cfg.lock='classic';
+            }
+            changed();
+            editLock();
+            renderLocks();
+            $p('[data-choice=classic]').setAttribute('aria-pressed',String(s.lock==='classic'));
+        });
+        list.append(row);
+    }
+}
+$p('[data-save-lock]').onclick=()=>{
+    const name=lockTitle.value.trim();
+    const text=lockText.value.trim();
+    if (!name || !text) {
+        lockFeedback.textContent='请填写名称和写作要求。';
+        return;
+    }
+    const id=fingerprint(text);
+    const library=base.lockLibrary;
+    const saved=library.find(item=>item.name===name);
+    if (library.some(item=>item!==saved && item.id===id)) {
+        lockFeedback.textContent='已有相同内容，请直接选择已保存的底部。';
+        return;
+    }
+    if (saved) {
+        if (saved.id!==id && (pendingOverwrite?.item!==saved || pendingOverwrite.id!==id)) {
+            pendingOverwrite={item:saved,id};
+            lockFeedback.textContent='同名底部已存在。再次保存将更新所有使用它的配置。';
+            return;
+        }
+        for (const cfg of [base,...Object.values(base.profiles)]) {
+            if (cfg?.lock===saved.id) cfg.lock=id;
+        }
+        Object.assign(saved,{id,text});
+    } else library.push({id,name,text});
+    useLock(id);
+};
 function chooseTag(tag, close = true) {
     if (tag !== null) {
         tag = tagLibrary.add(tag);
@@ -493,12 +612,14 @@ for (const row of panel.querySelectorAll('[data-page]')) row.onclick = () => {
     opener = row;
     previousScroll = card.scrollTop;
     const field = row.dataset.page;
+    lockEditor.hidden=field!=='lock';
+    if (!lockEditor.hidden) { editLock(); renderLocks(); }
     const tags = field === 'tagMode';
     const appearance = field === 'appearance';
     $p('[data-appearance]').hidden = !appearance;
     const entries = appearance ? [] : tags ? [['auto','自动识别','跟随当前预设，用回复中的可见标签核对。']]
-        : {mode:modes,transport:transports,protection:protections}[field];
-    $p('#pt-page-name').textContent = {appearance:'外观',tagMode:'标签识别',mode:'思考控制',transport:'参数注入方式',protection:'保护强度'}[field];
+        : {mode:modes,transport:transports,protection:protections,lock:locks}[field];
+    $p('#pt-page-name').textContent = {appearance:'外观',tagMode:'标签识别',mode:'思考控制',transport:'参数注入方式',protection:'保护强度',lock:'思维链锁策略'}[field];
     $p('[data-tag-settings]').hidden = !tags;
     if (tags) refreshTags();
     const list = $p('[data-choices]');
@@ -554,7 +675,7 @@ for (const event of ['CHATCOMPLETION_SOURCE_CHANGED','CHATCOMPLETION_MODEL_CHANG
     if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => { refreshProfile(); sync(); });
 }
 document.addEventListener('change', event => {
-    if (['custom_model_id','custom_api_url_text','vertexai_region','model_vertexai_select','model_openrouter_select'].includes(event.target.id)) refreshProfile();
+    if (['model_openai_select','custom_model_id','custom_api_url_text','vertexai_region','model_vertexai_select','model_openrouter_select'].includes(event.target.id)) refreshProfile();
 });
 for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']) {
     if (ctx.eventTypes[event]) ctx.eventSource.on(ctx.eventTypes[event], () => {
@@ -568,10 +689,14 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
 }
 
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
-    if (!matches(data, s)) return;
+    const config = requestSettings(data, base.independent ? memory.resolve(profileFor(context(),data)) : s, yaml);
+    if (!config) return;
     if (!hasForeground()) refreshProfile();
-    const config = base.independent ? memory.resolve(profileFor(context(),data)) : s;
-    if (config.mode === 'off') return;
+    if (config.mode === 'observe') {
+        if (!hasForeground()) sync();
+        return;
+    }
+
     // This event has no AbortSignal. Always prepare the request, but don't
     // clear the active chat's UI for another extension's concurrent request.
     if (hasForeground()) {
@@ -689,9 +814,9 @@ async function observeUsage(response, r, elapsed, proc, signal, id) {
     countOutput(r,proc.result,true);
     if (!r.protect) return;
     // Recount once, from the start, without duplicating partially parsed text.
-    const local = {tagMode:r.tagMode, tagName:r.tagName, tagOptions:r.tagOptions};
+    const local = {tagMode:r.tagMode, tagName:r.tagName, tagOptions:r.tagOptions, outline:r.outline};
     countPreset(local, proc.result);
-    for (const key of ['chars','sections','closed','malformed','ambiguous','matchedTag','matches']) r[key] = local[key];
+    for (const key of ['chars','sections','closed','malformed','ambiguous','matchedTag','matches','foundHeadings']) r[key] = local[key];
 }
 
 // Observe only matching same-origin requests. Return ST's original promise unchanged.
@@ -699,26 +824,32 @@ const previous = window.fetch;
 window.fetch = function(input, init) {
     let r, check, progress, proc, routeLabel, reportTicket;
     try {
-        if (s.monitor && (base.independent || s.mode !== 'off') && typeof init?.body === 'string' && init.method === 'POST') {
-            const url = new URL(typeof input === 'string' ? input : input.url, location.href);
+        if (s.monitor && (base.independent || s.mode !== 'off') && typeof init?.body === 'string' && init.method?.toUpperCase() === 'POST') {
+            const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href);
             if (url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate') {
                 const d = JSON.parse(init.body);
                 const profile = connectionFor(context(),d);
-                const s = base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view;
+                const s = requestSettings(d, base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view, yaml);
                 const background = hasForeground() && (init.signal !== foregroundSignal || d.type === 'quiet');
-                if (s.mode !== 'off' && matches(d, s) && !background) {
+                if (s?.monitor && !background) {
+                    const passive = s.mode === 'observe';
                     const effective = withPresetMinimum(s,d.messages,d.type);
-                    const {hint, sent, controlSent,footerSent} = inspectHints(d.messages,effective);
+                    const {hint, sent, controlSent,footerSent} = passive ? {} : inspectHints(d.messages,effective);
                     const at = Date.now();
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         profileId:profile?.id, channelId:profile?.channelId,
-                        mode: s.mode, family: modelFamily(d.model), openrouter:isOpenRouter(d), vertex: d.chat_completion_source === 'vertexai', requested: s.usage,
+                        mode: s.mode, family: passive ? undefined : modelFamily(d.model),
+                        openai:d.chat_completion_source === 'openai', openrouter:isOpenRouter(d), vertex: d.chat_completion_source === 'vertexai',
+                        requested: d.chat_completion_source === 'custom' && !isOpenRouter(d) && d.stream && s.usage,
                         outputChars: 0, hintSent:!!(hint && sent), outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
-                        tagMode:s.tagMode, tagOptions:tagCandidates(d.messages,compositionEnabled(s)),
-                        composition:footerSent,
+                        tagMode:s.tagMode, tagOptions:effective.tagOptions || tagCandidates(d.messages,compositionEnabled(s)),
+                        composition:footerSent, lock:footerSent ? s.lock : undefined,
+                        outline:footerSent ? effective.outline : undefined,
+                        lockSkipped:compositionEnabled(s) && !footerSent,
                         protection:s.protection, words: s.preserve ? effective.words : 0,
                         target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
                     routeLabel = routes[r.route];
+                    if (passive) $p('[data-status]').textContent = channelName(r) + ' · 仅统计 · 未修改请求';
                     if (r.route === 'skip' || (hint && !sent)) {
                         const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
                         const notes = $p('[data-status]').textContent.split(' · ').slice(1)
@@ -728,7 +859,7 @@ window.fetch = function(input, init) {
                     }
                     if (hint && !sent) r.hintMissing = true;
                     reportTicket = activity.begin(d);
-                    check = guard.arm(r, d, init.signal);
+                    if (!passive) check = guard.arm(r, d, init.signal);
                     if (r.stream) progress = trackOutput(() => SillyTavern.getContext(), init.signal);
                     if (progress) proc = SillyTavern.getContext().streamingProcessor;
                 }
@@ -740,11 +871,11 @@ window.fetch = function(input, init) {
     const id = ++generation;
     active = true;
     foregroundSignal = proc ? init.signal : undefined;
-    const modeName = modes.find(([k])=>k===r.mode)?.[1];
+    const modeName = r.mode === 'observe' ? '仅统计' : modes.find(([k])=>k===r.mode)?.[1];
     $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
         + ' · ' + routeLabel + (r.stream ? ' · 流式' : ' · 非流式')
-        + (r.protect ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '')
-        + (r.composition ? ' · 内置思维链锁' : '');
+        + (r.protect && r.mode !== 'observe' ? ' · ' + protectionNames[r.protection] + (r.words ? ' ' + r.words + ' 字' : '') : '')
+        + (r.composition ? ' · 思维链锁 · '+lockName(r.lock) : r.lockSkipped ? ' · 思维链锁未写入' : '');
     const start = performance.now();
     const elapsed = () => (performance.now() - start) / 1000;
     let finishDisplay;
