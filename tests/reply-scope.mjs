@@ -77,17 +77,17 @@ test('a side request cannot consume the pending reply even with the same model a
     assert.equal(seen.length,1);
 });
 
-test('non-streaming replies reuse one observer and stopped or switched chats do not leak', async () => {
+test('non-streaming replies, stops and chat switches release the temporary observer', async () => {
     const {host,events,tracker,reply,seen} = setup();
-    let observer;
+    const original = host.fetch;
     for (const event of ['GENERATION_STOPPED','CHAT_CHANGED',null]) {
         const data = reply('normal',false);
         assert.ok(tracker.claim(data));
         assert.ok(tracker.expect(data));
-        observer ??= host.fetch;
-        assert.equal(host.fetch,observer);
+        assert.notEqual(host.fetch,original);
         if (event) events.emit(event);
         await host.fetch(path,post(data));
+        assert.equal(host.fetch,original);
         assert.equal(seen.length,event ? 0 : 1);
     }
     for (const type of ['quiet','impersonate']) assert.equal(tracker.claim(reply(type)),false);
@@ -96,12 +96,86 @@ test('non-streaming replies reuse one observer and stopped or switched chats do 
 
 test('unmatched dispatch expires once and never claims the next request', async t => {
     const {host,tracker,reply,seen} = setup();
+    const original = host.fetch;
     let expire;
     t.mock.method(globalThis,'setTimeout',(fn,ms)=>{ assert.equal(ms,30000); expire = fn; });
     const data = reply('normal',false);
     assert.ok(tracker.claim(data));
     assert.ok(tracker.expect(data));
     expire();
+    assert.equal(host.fetch,original);
     await host.fetch(path,post(data));
     assert.deepEqual(seen,['missed']);
+});
+
+test('TwinTail polling sees its marker and repeated generations restore the transport before dispatch', async () => {
+    const {host,tracker,reply,seen,calls} = setup();
+    const original = host.fetch;
+    const marker = '__twintailPlugin_fetch_v1__';
+    let installs = 0;
+    function poll() {
+        if (host.fetch[marker]?.instanceId === 'test') return;
+        installs++;
+        const previous = host.fetch;
+        function intercept(url,init) {
+            assert.equal(host.fetch,intercept);
+            const modified = JSON.parse(init.body);
+            modified.messages.push({role:'system',content:'extra'});
+            return previous.call(this,url,post(modified,new AbortController().signal));
+        }
+        intercept[marker] = {instanceId:'test',original:previous};
+        host.fetch = intercept;
+    }
+    poll();
+    const interceptor = host.fetch;
+    for (let i=0; i<20; i++) {
+        const data = reply();
+        const signal = new AbortController().signal;
+        assert.ok(tracker.claim(data));
+        assert.ok(tracker.expect(data,signal));
+        poll();
+        const request = host.fetch(path,post(data,signal));
+        assert.equal(seen.at(-1).request,request);
+        assert.equal(seen.at(-1).signal,signal);
+        assert.equal(await (await request).text(),'reply');
+        assert.equal(host.fetch,interceptor);
+        poll();
+    }
+    assert.equal(installs,1);
+    assert.equal(calls.length,20);
+    assert.equal(seen.length,20);
+    assert.equal(host.fetch[marker].original,original);
+});
+
+test('a later extension retains ownership and a stale observer cannot claim twice', async () => {
+    const {host,tracker,reply,seen} = setup();
+    const data = reply();
+    assert.ok(tracker.claim(data));
+    assert.ok(tracker.expect(data));
+    const wrapped = host.fetch;
+    const other = host.fetch = (...args)=>wrapped.apply(host,args);
+    await host.fetch(path,post(data));
+    assert.equal(host.fetch,other);
+    const next = reply();
+    assert.ok(tracker.claim(next));
+    assert.ok(tracker.expect(next));
+    await wrapped.call(host,path,post(next));
+    assert.equal(seen.length,1);
+    await host.fetch(path,post(next));
+    assert.equal(seen.length,2);
+    assert.equal(host.fetch,other);
+});
+
+test('a guarded fetch accessor cannot become its own delegate', async () => {
+    const {host,tracker,reply,seen} = setup();
+    const initial = host.fetch;
+    let delegate = initial;
+    const outer = (...args)=>delegate.apply(host,args);
+    Object.defineProperty(host,'fetch',{get:()=>outer,set:fn=>{delegate=fn;}});
+    const data = reply();
+    assert.ok(tracker.claim(data));
+    assert.equal(tracker.expect(data),false);
+    assert.equal(delegate,initial);
+    assert.equal(await (await host.fetch(path,post(data))).text(),'reply');
+    assert.equal(seen.length,0);
 });

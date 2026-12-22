@@ -1,4 +1,5 @@
 import { yaml } from '/lib.js';
+import { mountUpdates, version } from './updates.js?v=2.9.1';
 import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.0';
 import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.0';
 import { startRoute, routeSummary } from './model-route.js?v=2.9.0';
@@ -6,13 +7,13 @@ import { backendMode } from './native.js?v=2.9.0';
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.0';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.9.1-beta.1';
-import { trackReplies } from './reply-scope.js?v=2.9.1-beta.1';
+import { snapshot, historyPanel } from './history.js?v=2.9.1';
+import { trackReplies } from './reply-scope.js?v=2.9.1';
 import { renderBattle } from './battle.js?v=2.9.0';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.9.1-beta.1';
+import { copyDiagnosis } from './reports.js?v=2.9.1';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
@@ -94,7 +95,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.9.1 β1
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>${version}
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -233,12 +234,13 @@ panel.innerHTML = `
    </div>
    <label class="switch">读取用量统计<input type="checkbox" role="switch" data-k="monitor"></label>
    <label class="switch">小狗战报<input type="checkbox" role="switch" data-battle-toggle></label>
+   <label class="switch">版本更新提醒<input type="checkbox" role="switch" data-update-notices></label>
    <label class="switch" data-option>流式请求附加用量统计<input type="checkbox" role="switch" data-k="usage"></label>
    <small data-usage-note>缺少统计时可开启流式用量。若中转报错，请关闭此项。软目标可能超出，不会截断正文。</small>
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.9.1-beta.1</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v${version}</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -495,6 +497,7 @@ panel.addEventListener('change', e => {
 });
 const picker = $p('[data-picker]');
 const card = $p('#puppy-panel');
+mountUpdates(ctx,base,$p('[data-update-notices]'),!!stable,()=>active || !card.hidden);
 let opener, previousScroll;
 function returnToMain() {
     picker.hidden = true;

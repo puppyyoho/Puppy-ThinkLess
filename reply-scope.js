@@ -6,11 +6,16 @@ export function trackReplies(ctx, host, observe, missed) {
     const { eventSource, eventTypes } = ctx;
     let prompts = new WeakMap();
     let legacyType, pending, expiry;
-    const wrappers = new WeakMap();
 
     function clearPending() {
         clearTimeout(expiry);
+        const ticket = pending;
         pending = undefined;
+        // A later hook may already own fetch. Never undo its installation.
+        if (!ticket) return;
+        try {
+            if (host.fetch === ticket.observer) host.fetch = ticket.previous;
+        } catch { /* A locked wrapper with no ticket only forwards calls. */ }
     }
     function expire() {
         if (!pending) return;
@@ -28,26 +33,24 @@ export function trackReplies(ctx, host, observe, missed) {
         clearPending();
         return data;
     }
-    // Observe ST's own call before retry/background extensions rewrite the
-    // URL, body or signal. Their final response still goes to ST unchanged.
-    function ensureObserver() {
-        const previous = host.fetch;
-        const existing = wrappers.get(previous);
-        if (existing === previous) return;
-        function wrapped(input, init) {
-            let data;
-            try { data = take(input, init); } catch { /* Let fetch handle invalid inputs. */ }
-            const signal = data && init.signal;
-            const request = previous.apply(this, arguments);
-            if (data) {
-                try { observe(data, signal, request); } catch { missed(); }
-            }
-            return request;
-        }
-        const observer = existing || wrapped;
-        host.fetch = observer;
-        wrappers.set(previous, observer);
-        wrappers.set(observer, observer);
+    // Preserve properties of the installed fetch (TwinTail checks its marker
+    // periodically). Restore it before forwarding ST's request so retries and
+    // rewritten requests stay inside the same observed promise.
+    function wrap(previous) {
+        const observer = new Proxy(previous, {
+            apply(target, receiver, args) {
+                if (pending?.observer !== observer) return Reflect.apply(target, receiver, args);
+                let data;
+                try { data = take(args[0], args[1]); } catch { /* Let fetch validate its arguments. */ }
+                const signal = data && args[1].signal;
+                const request = Reflect.apply(target, receiver, args);
+                if (data) {
+                    try { observe(data, signal, request); } catch { missed(); }
+                }
+                return request;
+            },
+        });
+        return observer;
     }
     function on(name, fn) {
         if (eventTypes[name]) eventSource.on(eventTypes[name], fn);
@@ -90,8 +93,16 @@ export function trackReplies(ctx, host, observe, missed) {
         },
         expect(data, signal) {
             clearPending();
-            try { ensureObserver(); } catch { return false; }
-            pending = { data, signal };
+            try {
+                // A getter may delegate to whatever its setter receives. Wrapping
+                // that getter's result can make every request recurse forever.
+                const descriptor = Object.getOwnPropertyDescriptor(host, 'fetch');
+                if (descriptor?.get || descriptor?.set) return false;
+                const previous = host.fetch;
+                const observer = wrap(previous);
+                host.fetch = observer;
+                pending = { data, signal, previous, observer };
+            } catch { return false; }
             // Don't retain a cancelled request if another listener stops dispatch.
             expiry = setTimeout(expire, 30000);
             return true;
