@@ -4,12 +4,13 @@ import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.8.
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.2';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.7';
+import { snapshot, historyPanel } from './history.js?v=2.8.8';
+import { trackReplies } from './reply-scope.js?v=2.8.8';
 import { renderBattle } from './battle.js?v=2.8.7';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.8.6';
+import { copyDiagnosis } from './reports.js?v=2.8.8';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
@@ -63,7 +64,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.7', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.8.8', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -90,7 +91,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.7
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.8
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -232,7 +233,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-    <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.7</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.8</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -438,15 +439,8 @@ function sync() {
 let generation = 0;
 let timer;
 let active = false;
-let foregroundSignal;
-function hasForeground() {
-    if (!foregroundSignal || foregroundSignal.aborted) return false;
-    const proc = SillyTavern.getContext().streamingProcessor;
-    return proc?.abortController?.signal === foregroundSignal && !proc.isStopped && !proc.isFinished;
-}
 function reset() {
     active = false;
-    foregroundSignal = undefined;
     displayed = diagnostic = null;
     generation++;
     clearInterval(timer);
@@ -664,23 +658,16 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
     });
 }
 
+const replies = trackReplies(ctx);
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
+    if (!replies.claim(data)) return;
     const config = requestSettings(data, base.independent ? memory.resolve(profileFor(context(),data)) : s, yaml);
     if (!config) return;
-    if (!hasForeground()) refreshProfile();
-    if (config.mode === 'observe') {
-        if (!hasForeground()) sync();
-        return;
-    }
-
-    // This event has no AbortSignal. Always prepare the request, but don't
-    // clear the active chat's UI for another extension's concurrent request.
-    const vertexMenu=data.chat_completion_source==='vertexai' ? document.getElementById('model_vertexai_select') : null;
-    if (hasForeground()) {
-        prepare(data, config, yaml, undefined, vertexMenu);
-        return;
-    }
+    if (config.monitor) replies.expect(data, data.stream ? context().streamingProcessor?.abortController?.signal : undefined);
+    refreshProfile();
     sync();
+    if (config.mode === 'observe') return;
+    const vertexMenu=data.chat_completion_source==='vertexai' ? document.getElementById('model_vertexai_select') : null;
     reset();
     options = tagCandidates(data.messages,compositionEnabled(config));
     recognized = '';
@@ -803,12 +790,12 @@ window.fetch = function(input, init) {
     try {
         if (s.monitor && (base.independent || s.mode !== 'off') && typeof init?.body === 'string' && init.method?.toUpperCase() === 'POST') {
             const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href);
-            if (url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate') {
-                const d = JSON.parse(init.body);
+            const d = url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate'
+                ? replies.take(init) : undefined;
+            if (d) {
                 const profile = connectionFor(context(),d);
                 const s = requestSettings(d, base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view, yaml);
-                const background = hasForeground() && (init.signal !== foregroundSignal || d.type === 'quiet');
-                if (s?.monitor && !background) {
+                if (s?.monitor) {
                     const passive = s.mode === 'observe';
                     const effective = withPresetMinimum(s,d.messages,d.type);
                     const {hint, sent, controlSent,footerSent} = passive ? {} : inspectHints(d.messages,effective);
@@ -848,7 +835,6 @@ window.fetch = function(input, init) {
     if (!r) return request;
     const id = ++generation;
     active = true;
-    foregroundSignal = proc ? init.signal : undefined;
     const modeName = r.mode === 'observe' ? '仅统计' : modes.find(([k])=>k===r.mode)?.[1];
     const showRequest = () => {
         $p('[data-sent]').textContent = '本轮请求 · ' + modeName + (r.target == null ? '' : ' ' + r.target)
