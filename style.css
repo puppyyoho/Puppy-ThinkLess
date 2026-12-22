@@ -184,6 +184,7 @@
 :host .times b { display: block; font-size: 14px; color: var(--ink); margin-bottom: 2px; }
 :host small { display: block; line-height: 1.55; }
 :host .log small { margin-top: 7px; }
+:host .pt-route-warning { color:var(--danger); background:var(--alert); font-weight:600; padding:7px 9px; border-radius:9px; overflow-wrap:anywhere; }
 :host [data-status] { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 12px !important; word-break: keep-all; text-wrap: balance; }
 :host summary { color: var(--secondary); font-size: 13px; justify-content: flex-start; min-height: 49px; list-style: none; }
 :host summary::-webkit-details-marker { display:none; }
@@ -303,6 +304,7 @@
 :host [data-tag-settings] h3 { font-size: 13px; }
 :host [data-route-note] { margin-top: 7px; }
 :host [data-more-settings]:not([open]) > [data-vertex-patch] { display:none; }
+:host [data-native-forward] { padding:12px 0; color:var(--main); font-weight:600; font-size:13px; border-bottom:1px solid var(--line); }
 :host [data-vertex-patch] { margin:12px 0; background:var(--surface); border:1px solid var(--line); border-radius:13px; padding:0 12px; }
 :host [data-vertex-patch][open] { padding-bottom:0; }
 :host [data-vertex-patch] summary { min-height:40px; font-weight:600; }

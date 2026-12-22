@@ -1,16 +1,18 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.8.2';
-import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.8.2';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.8.2';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.0-beta.3';
+import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.0-beta.3';
+import { startRoute, routeSummary } from './model-route.js?v=2.9.0-beta.3';
+import { backendMode } from './native.js?v=2.9.0-beta.3';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.0-beta.3';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.8.8';
+import { snapshot, historyPanel } from './history.js?v=2.9.0-beta.3';
 import { trackReplies } from './reply-scope.js?v=2.8.8';
-import { renderBattle } from './battle.js?v=2.8.7';
+import { renderBattle } from './battle.js?v=2.9.0-beta.3';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.8.8';
+import { copyDiagnosis } from './reports.js?v=2.9.0-beta.3';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
@@ -18,6 +20,7 @@ import { mountVertexInstaller } from './vertex-installer.js?v=2.8.6';
 import { mountTermux } from './termux.js?v=2.8.6';
 
 const context = () => SillyTavern.getContext();
+const backend = () => backendMode(context().chatCompletionSettings, document);
 const ctx = context();
 const key = 'puppyThinkLess';
 const stable = ctx.extensionSettings[key];
@@ -64,7 +67,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.8.8', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.9.0-beta.3', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -91,7 +94,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.8.8
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.9 β3
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -123,6 +126,7 @@ panel.innerHTML = `
     <div data-detail></div>
    </div>
    <small data-extra></small>
+   <small data-model-route hidden role="status"></small>
    <small data-status></small>
   </section>
   <div class="diagnose">
@@ -170,6 +174,7 @@ panel.innerHTML = `
   </button>
   <details data-more-settings>
    <summary>${icon('<path d="M3 6h4m4 0h10M3 18h10m4 0h4"/><circle cx="9" cy="6" r="2.2"/><circle cx="15" cy="18" r="2.2"/>',16)}更多设置${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
+   <div data-native-forward hidden>原生支持 · 无需补丁</div>
    <details data-vertex-patch hidden>
     <summary>转发补丁<span data-patch-state role="status">待验证</span>${icon('<path d="m6 9 6 6 6-6"/>',16)}</summary>
     <small data-patch-note></small>
@@ -233,7 +238,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.8.8</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.9.0-beta.3</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -377,8 +382,10 @@ function observeOnly(cfg) {
     const source = cfg?.chat_completion_source;
     if (!['openai','custom'].includes(source)) return false;
     const model = source === 'openai' ? cfg.openai_model : cfg.custom_model;
-    const data = {chat_completion_source:source, model, custom_include_body:cfg.custom_include_body};
-    return requestSettings(data,{...s,monitor:true},yaml)?.mode === 'observe';
+    const data = {chat_completion_source:source, model, custom_url:cfg.custom_url,
+        custom_include_body:cfg.custom_include_body, custom_exclude_body:cfg.custom_exclude_body,
+        additional_parameters:cfg.additional_parameters?.[source]};
+    return requestSettings(data,{...s,monitor:true},yaml,backend())?.mode === 'observe';
 }
 function sync() {
     showProfile();
@@ -387,7 +394,13 @@ function sync() {
     const vertex = cfg?.chat_completion_source === 'vertexai';
     const router = isOpenRouter(cfg);
     const native = cfg?.chat_completion_source === 'openai';
-    $p('[data-vertex-patch]').hidden = router || !(vertex || native || cfg?.chat_completion_source==='custom');
+    const support = backend();
+    const managed = !router && (vertex || native || cfg?.chat_completion_source==='custom');
+    const builtin = managed && support === 'native';
+    $p('[data-vertex-patch]').hidden = !managed || support !== 'legacy';
+    const banner = $p('[data-native-forward]');
+    banner.hidden = !managed || support === 'legacy';
+    banner.textContent = builtin ? '原生支持 · 无需补丁' : '未识别新版转发功能，请刷新酒馆。';
     const passive = observeOnly(cfg);
     patchSource = cfg?.chat_completion_source;
     patchPassive = passive;
@@ -406,11 +419,13 @@ function sync() {
     route.hidden = passive || ['off','prompt','preset'].includes(s.mode);
     route.disabled = vertex || router;
     route.querySelector('span').textContent = native ? routes[s.openaiTransport] : vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
-    $p('[data-route-note]').textContent = passive ? '当前模型仅支持统计。可在「更多设置」中开关统计或指定额外模型 ID。' : [
+    $p('[data-route-note]').textContent = managed && support === 'unknown' ? '暂时只统计用量，请刷新酒馆确认版本。'
+        : passive ? '当前模型或附加参数仅支持统计。可在「更多设置」中开关统计或指定额外模型 ID。' : [
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
         s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
         : s.mode === 'prompt' ? '只用提示词控制软目标，不注入调低参数。'
-        : s.mode === 'off' ? '' : vertex ? '请求 '+effort+'。酒馆支持该模型的思考档位时无需补丁。'
+        : s.mode === 'off' ? '' : builtin ? '请求 '+effort+'，使用酒馆原生转发。'+(vertex ? '' : '实际效果取决于中转支持。')
+        : vertex ? '请求 '+effort+'。酒馆支持该模型的思考档位时无需补丁。'
         : native ? (s.openaiTransport==='google' ? '谷歌模式需要转发补丁和中转支持。' : '请求 '+effort+'。酒馆可能过滤档位，可安装转发补丁。')
         : router ? '请求 '+effort+'，推理摘要沿用酒馆设置。'
         : s.transport === 'google' ? '请求 '+effort+'，需中转支持 extra_body。'+(pure?'':'不请求推理摘要。') : '请求 '+effort+'，需要中转支持。',
@@ -452,6 +467,7 @@ function reset() {
     $p('[data-sent]').textContent = '';
     $p('[data-phase]').textContent = s.mode === 'off' ? '已关闭' : s.monitor ? '等待请求' : '统计已关闭';
     for (const k of ['stats','reason','first','time']) $p('[data-'+k+']').textContent = '—';
+    $p('[data-model-route]').hidden = true;
     for (const k of ['result','extra','status','preset','estimate']) $p('[data-'+k+']').textContent = '';
     const budget = ['soft','prompt'].includes(s.mode) && !observeOnly(context().chatCompletionSettings);
     $p('[data-target]').textContent = budget ? ' / ' + s.budget : '';
@@ -661,7 +677,7 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
 const replies = trackReplies(ctx);
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     if (!replies.claim(data)) return;
-    const config = requestSettings(data, base.independent ? memory.resolve(profileFor(context(),data)) : s, yaml);
+    const config = requestSettings(data, base.independent ? memory.resolve(profileFor(context(),data)) : s, yaml,backend());
     if (!config) return;
     if (config.monitor) replies.expect(data, data.stream ? context().streamingProcessor?.abortController?.signal : undefined);
     refreshProfile();
@@ -694,8 +710,16 @@ function draw(r, now, done) {
     }
     diagnostic = snapshot(r, now);
     diagnostic.status = phase(r,done);
+    const route = routeSummary(diagnostic);
+    const routeLine = $p('[data-model-route]');
+    routeLine.hidden = !route || (!done && !route.warning);
+    if (!routeLine.hidden) {
+        const label = route.title + ' · ' + route.detail;
+        if (routeLine.textContent !== label) routeLine.textContent = label;
+        routeLine.classList.toggle('pt-route-warning', !!route.warning);
+    }
     timings(r);
-    const warn = r.failure || r.error || r.statsLost || r.unconfirmed || ['length','content_filter'].includes(r.finish);
+    const warn = route?.warning || r.failure || r.error || r.statsLost || r.unconfirmed || ['length','content_filter'].includes(r.finish);
     ui.state(warn ? 'warn' : !done ? 'busy' : r.target != null && r.thoughts > r.target ? 'over' : 'done');
     const live = liveStats(r, now, done);
     ui.live(live, done);
@@ -706,7 +730,7 @@ function draw(r, now, done) {
     $p('[data-estimate]').textContent = estimate == null ? '' : done
         ? '接口未提供思考分项。片段可能只是摘要，无法判断实际用量是否达标。'
         : '等待接口回传思考分项，当前仅按片段长度估算。';
-    $p('[data-result]').textContent = compare(r, done).replace('下方流式用量','流式用量');
+    $p('[data-result]').textContent = route?.warning ? '标识异常，暂不评分' : compare(r, done).replace('下方流式用量','流式用量');
     $p('.track').hidden = estimate != null || !(r.target > 0);
     if (r.target > 0 && r.thoughts != null) {
         $p('[data-bar]').style.width = Math.min(100, 100 * r.thoughts / r.target) + '%';
@@ -794,7 +818,7 @@ window.fetch = function(input, init) {
                 ? replies.take(init) : undefined;
             if (d) {
                 const profile = connectionFor(context(),d);
-                const s = requestSettings(d, base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view, yaml);
+                const s = requestSettings(d, base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view, yaml,backend());
                 if (s?.monitor) {
                     const passive = s.mode === 'observe';
                     const effective = withPresetMinimum(s,d.messages,d.type);
@@ -803,6 +827,9 @@ window.fetch = function(input, init) {
                     r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
                         profileId:profile?.id, channelId:profile?.channelId,
                         mode: s.mode, family: passive ? undefined : modelFamily(d.model),
+                        // Observe-only requests may replace the model in the user's additional body.
+                        modelRoute: startRoute(passive ? undefined : d.model),
+                        nativeForward:s.nativeForward === true,
                         openai:d.chat_completion_source === 'openai', openrouter:isOpenRouter(d), vertex: d.chat_completion_source === 'vertexai',
                         requested: d.chat_completion_source === 'custom' && !isOpenRouter(d) && d.stream && s.usage,
                         outputChars: 0, hintSent:!!(hint && sent), outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
@@ -861,7 +888,7 @@ window.fetch = function(input, init) {
     request.then(async response => {
         r.headersAt = elapsed();
         const result=forwardingResult(r,response);
-        if (id === generation && response.ok && !r.openrouter && (r.route === 'vertex' || r.openaiMarked)) {
+        if (id === generation && response.ok && !r.nativeForward && !r.openrouter && (r.route === 'vertex' || r.openaiMarked)) {
             const source = r.vertex ? 'vertexai' : r.openai ? 'openai' : 'custom';
             patchReceipts.set(source, result);
             if (source === patchSource) showPatchState();

@@ -1,3 +1,5 @@
+import { routeSummary } from './model-route.js?v=2.9.0-beta.3';
+
 // A record already has a random ID. Reuse it to vary the copy without
 // storing a second history, chat content, or a generated summary.
 function choose(row, choices) {
@@ -44,6 +46,12 @@ function preset(row) {
 export function battleReport(row) {
     if (!row) return null;
     const when = timing(row);
+    const route = routeSummary(row);
+    if (route?.warning) {
+        const status = row.status === '已完成' ? '' : '本轮未正常完成。';
+        const usage = count(row.thoughts) ? '接口回报原生思考 ' + row.thoughts + ' tokens。' : '';
+        return { title:route.title, text:route.detail + '。' + status + '仅凭回报无法确认换模，本轮暂不评分。' + when + usage + preset(row) };
+    }
     if (row.status !== '已完成') {
         const why = row.status === '达到输出上限' ? '碰到输出上限啦，回复可能被截断了。'
             : row.status === '已停止' ? '这轮提前停下了。'

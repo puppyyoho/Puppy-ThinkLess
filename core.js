@@ -1,3 +1,6 @@
+import { readRoute } from './model-route.js?v=2.9.0-beta.3';
+import { nativeTargetMatches, nativeRoute } from './native.js?v=2.9.0-beta.3';
+
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
     mode: 'low', helium:'minimal', budget: 0, preserve: true, words: 1500, usage: false, monitor: true, resume: false, alias: '',
@@ -47,6 +50,7 @@ export function vertexConfirmed(row,response) {
 // The marker travels only to SillyTavern. Confirm the exact source, protocol
 // and level on this request, never infer acceptance by the upstream model.
 export function forwardingResult(row,response) {
+    if (row.nativeForward) return;
     if (vertexConfirmed(row,response)) return 'sent';
     if (!response.ok || !['minimal','low'].includes(row.effort) || !row.openaiMarked) return;
     if (!['openai','standard','google'].includes(row.route)) return;
@@ -73,13 +77,17 @@ export function matches(data, settings) {
 
 // Statistics have a wider scope than request modification. "observe" is
 // derived for one request only, never stored as the user's selected mode.
-export function requestSettings(data, s, yaml) {
+export function requestSettings(data, s, yaml, backend = 'legacy') {
     if (s.mode === 'off') return;
     s=effectiveSettings(s);
     const source = data?.chat_completion_source;
-    if (!['openai','custom'].includes(source)) return matches(data,s) ? s : undefined;
+    const modern = backend !== 'legacy' && !isOpenRouter(data) && ['vertexai','openai','custom'].includes(source);
+    if (!modern && !['openai','custom'].includes(source)) return matches(data,s) ? s : undefined;
     let control = matches(data,s);
-    if (control && source === 'custom' && data.custom_include_body) {
+    if (modern) {
+        if (backend === 'native' && control && nativeTargetMatches(data,yaml)) return {...s,nativeForward:true};
+        control = false;
+    } else if (control && source === 'custom' && data.custom_include_body) {
         try {
             const body = parseBody(data.custom_include_body,yaml);
             if (Object.hasOwn(body,'model') && body.model !== data.model) control = false;
@@ -427,6 +435,9 @@ export function routeOf(d, s, yaml) {
     if (s.mode === 'observe') return 'observe';
     if (s.mode === 'prompt' || s.mode === 'preset') return 'prompt';
     const effort=effortFor(d.model,s);
+    if (s.nativeForward) {
+        try { return nativeRoute(d,s,yaml,effort); } catch { return 'skip'; }
+    }
     if (d.chat_completion_source === 'openai') {
         if (d.reasoning_effort !== effort) return 'skip';
         return d.puppy_openai?.route === 'google' ? 'google' : 'openai';
@@ -465,7 +476,13 @@ export function prepare(d, s, yaml, effective, vertexMenu) {
     const router = isOpenRouter(d);
     const usage = s.usage && d.stream && !vertex && !router;
     if (router) notes.push('OpenRouter');
-    if (vertex) {
+    if (s.nativeForward) {
+        try {
+            const route = nativeRoute(d,s,yaml,low ? effort : null,patch);
+            if (low) notes.push(route === 'skip' ? '附加参数冲突或排除，已跳过档位' : '原生支持 · 已写入 '+label);
+            else if (patch.custom_include_body) notes.push('已请求用量');
+        } catch { return '附加参数解析失败，保留原请求'; }
+    } else if (vertex) {
         // Keep the v1.3 marker names for servers with the original Neon patch.
         patch.puppy_neon = true;
         notes.push('Vertex AI');
@@ -685,6 +702,7 @@ export function countOutput(r, text, done = false) {
 }
 
 export function collect(data, r, elapsed) {
+    readRoute(r.modelRoute, data);
     collectUsage(data, r);
     const choice = data?.choices?.[0];
     const delta = choice?.delta;

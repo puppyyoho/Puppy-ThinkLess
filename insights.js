@@ -70,7 +70,7 @@ export function routeText(row, delivery=true) {
     const route = Object.hasOwn(routes,row.route) ? routes[row.route] : '未知';
     if (!['standard','google','openrouter','openai','vertex'].includes(row.route)) return route;
     const level=row.effort==='minimal' ? 'MINIMAL' : 'LOW';
-    const status=row.forwardSkipped ? '后端参数未匹配' : row.forwarded===true ? '后端已转发' : '转发未确认';
+    const status=row.nativeForward ? '参数已写入' : row.forwardSkipped ? '后端参数未匹配' : row.forwarded===true ? '后端已转发' : '转发未确认';
     return route+' '+level+(delivery?' · '+status:'');
 }
 export const protectionNames = { check:'仅统计', normal:'标准保护', strong:'加强保护', full:'完整保护' };
