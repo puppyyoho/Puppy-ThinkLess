@@ -1,5 +1,5 @@
-import { version } from './updates.js?v=2.9.1';
-import { channelName, routes, routeText, modes, protectionNames, time } from './insights.js?v=2.9.0';
+import { version } from './updates.js?v=2.9.2';
+import { channelName, routes, routeText, modes, protectionNames, time } from './insights.js?v=2.9.2';
 import { families } from './core.js?v=2.9.0';
 import { routeText as modelRouteText } from './model-route.js?v=2.9.0';
 

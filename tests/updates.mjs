@@ -20,7 +20,7 @@ function fixture(t) {
         eventTypes:{APP_READY:'ready'},
         eventSource:{on:(_,handler)=>{ready=handler;}},
         saveSettingsDebounced:()=>{},
-        Popup:{show:{text:async title=>events.push(title)}},
+        Popup:{show:{text:async (title,message)=>events.push({title,message})}},
     };
     function start(returning) {
         mountUpdates(ctx,settings,toggle,returning,()=>false);
@@ -38,7 +38,11 @@ test('returning user sees one popup after generation, refresh stays quiet',async
     assert.equal(app.delay(),15000);
     app.ctx.isGenerating = ()=>false;
     await app.tick();
-    assert.deepEqual(app.events,['嘎嘎烧烤已更新至 '+version]);
+    assert.equal(app.events.length,1);
+    assert.equal(app.events[0].title,'嘎嘎烧烤已更新至 '+version);
+    for (const section of ['小狗战报优化','TT 酒馆适配','插件兼容性优化','新增版本更新提醒']) {
+        assert.ok(app.events[0].message.includes(section));
+    }
     app.start(true);
     await app.tick();
     assert.equal(app.events.length,1);

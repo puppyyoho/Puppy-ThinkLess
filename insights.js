@@ -63,7 +63,7 @@ export function presetCheck(r, done) {
     return '预设记录 ' + measured + issue;
 }
 
-export const channelName = row => row.vertex ? 'Vertex AI' : row.openai ? 'OpenAI' : row.openrouter ? 'OpenRouter' : 'OpenAI 兼容';
+export const channelName = row => row.tauri ? 'TT 酒馆' : row.vertex ? 'Vertex AI' : row.openai ? 'OpenAI' : row.openrouter ? 'OpenRouter' : 'OpenAI 兼容';
 export const routes = {observe:'未修改请求', openai:'OpenAI', openrouter:'OpenRouter', standard:'通用模式', google:'谷歌模式', vertex:'Vertex 原生', prompt:'无调低参数', skip:'调低参数未确认'};
 export const modes = { observe:'仅统计', params:'纯参数压制', low:'轻度压制', soft:'加强压制', prompt:'提示词压制', direct:'直接创作', preset:'仅护预设' };
 export function routeText(row, delivery=true) {

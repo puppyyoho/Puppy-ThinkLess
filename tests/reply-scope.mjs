@@ -108,10 +108,10 @@ test('unmatched dispatch expires once and never claims the next request', async 
     assert.deepEqual(seen,['missed']);
 });
 
-test('TwinTail polling sees its marker and repeated generations restore the transport before dispatch', async () => {
+test('Extension polling sees its marker and repeated generations restore the transport before dispatch', async () => {
     const {host,tracker,reply,seen,calls} = setup();
     const original = host.fetch;
-    const marker = '__twintailPlugin_fetch_v1__';
+    const marker = '__test_fetch_marker__';
     let installs = 0;
     function poll() {
         if (host.fetch[marker]?.instanceId === 'test') return;

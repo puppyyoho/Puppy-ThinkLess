@@ -1,4 +1,4 @@
-import { routeSummary } from './model-route.js?v=2.9.0';
+import { routeSnapshot, routeSummary } from './model-route.js?v=2.9.0';
 
 // A record already has a random ID. Reuse it to vary the copy without
 // storing a second history, chat content, or a generated summary.
@@ -11,79 +11,151 @@ function choose(row, choices) {
 const valid = n => Number.isFinite(n) && n >= 0;
 const count = n => valid(n) && Number.isInteger(n);
 const seconds = n => n < 0.01 ? '不到 0.01 秒' : Number(n.toFixed(2)) + ' 秒';
-const puppies = Array.from({length:8}, (_,i) => new URL('./battle-dogs/dog-' + (i + 1) + '.webp', import.meta.url).href);
+const puppies = Array.from({length:8}, (_,i) => new URL('./battle-dogs/dog-' + (i + 1) + '.webp?v=full', import.meta.url).href);
 
+// Headers are only a timing clue. Never classify from total duration alone.
 function timing(row) {
-    const { headersAt: headers, first, displayAt: display } = row;
+    const {headersAt:headers, first} = row;
     if (!row.stream || !valid(first)) {
-        if (valid(row.localAt)) return '酒馆约在第 ' + Number(row.localAt.toFixed(2)) + ' 秒出字。';
-        return valid(row.duration) ? '这轮共用时 ' + seconds(row.duration) + '。' : '';
+        if (valid(row.localAt)) return {text:'酒馆大约等了 ' + seconds(row.localAt) + '才出字。'};
+        if (!valid(row.duration)) return {text:''};
+        const elapsed = seconds(row.duration);
+        return {text:choose(row, [
+            '这轮陪你等了 ' + elapsed + '。', '掐表一算，这轮用了 ' + elapsed + '。',
+            '这一趟用了 ' + elapsed + '。', '这轮从头到尾用了 ' + elapsed + '。',
+            '这一轮计时 ' + elapsed + '。',
+        ])};
     }
-    let line = '等了 ' + seconds(first) + ' 看到正文首字。';
-    if (valid(headers) && first >= headers) {
-        const gap = first - headers;
-        line = '等了 ' + seconds(headers) + ' 收到响应头，' +
-            (gap < 0.01 ? '几乎同时收到正文首字。' : '再过 ' + seconds(gap) + ' 就收到正文首字。');
-        if (headers >= 30 && headers >= first * 0.75) {
-            line = choose(row, ['疑似碰上 PVP！', '这局有点像 PVP。', '小狗怀疑遇上了 PVP。']) + line;
-        }
+    const delay = seconds(first);
+    if (!valid(headers) || headers > first) return {text:'等了 ' + delay + '才收到正文。'};
+    const gap = first - headers;
+    if (headers >= 30 && headers >= first * 0.75) {
+        const wait = seconds(headers);
+        const start = choose(row, [
+            '陪你守了 ' + wait + '，疑似碰上了 PVP',
+            '这局疑似打了 ' + wait + ' PVP',
+            '前面等了 ' + wait + '，像是在打 PVP',
+            '掐表一算，这局疑似打了 ' + wait + ' PVP',
+            '这轮疑似碰上 PVP，等了 ' + wait + '才有回应',
+        ]);
+        const after = gap < 0.01 ? '，正文紧跟着就来了！'
+            : gap <= 2 ? '，随后只用 ' + seconds(gap) + '就出字啦！'
+            : '，之后又等了 ' + seconds(gap) + '才出字。';
+        return {longWait:true, text:start + after};
     }
-    if (valid(display) && display - first >= 1) line += '酒馆又过了约 ' + seconds(display - first) + ' 才显示。';
-    return line;
+    if (first <= 5) return {fast:true, text:choose(row, [
+        '没看出明显的 PVP，' + delay + '就出字啦！',
+        '这局不像是 PVP，才过 ' + delay + '正文就来了！',
+        '只等了 ' + delay + '就出字了，没看出明显的 PVP。',
+        '这次没怎么等，' + delay + '就出字了，看来没碰上 PVP！',
+        '这轮不像是 PVP，正文跑得真快，' + delay + '就到了！',
+    ])};
+    return {text:choose(row, [
+        '没看出明显的 PVP，等了 ' + delay + '才出字。',
+        '这轮不像是 PVP，等了 ' + delay + '才收到正文。',
+        '陪你等了 ' + delay + '才出字，没看出明显的 PVP。',
+        '正文在第 ' + delay + '到了，这局不像是 PVP。',
+        '这轮没明显的 PVP，' + delay + '后出字。',
+    ])};
 }
 
 function preset(row) {
-    if (!row.protect) return '';
-    if (row.ambiguous || row.malformed) return '预设标签有歧义，暂不判断字数。';
-    if (!count(row.chars)) return '没认出预设标签，字数暂时未知。';
-    if (!row.closed) return '预设标签还没闭合。';
-    if (!row.chars) return '预设段落是空的。';
-    const goal = count(row.words) && row.words > 0;
-    if (goal && row.chars < row.words) return '预设已闭合，离目标还差 ' + (row.words - row.chars) + ' 字。';
-    return '预设 ' + row.chars + ' 字，' + (goal ? '字数达标，' : '') + '标签已闭合。';
+    if (!row.protect) return {};
+    if (row.ambiguous || row.malformed) return {text:'预设标签有点乱，字数没法数准。'};
+    if (!count(row.chars)) return {text:'这次没找到预设思维链的标签。'};
+    if (!row.closed) return {text:'预设思维链少了结束标签。'};
+    if (!row.chars) return {text:'预设思维链里一个字也没有。'};
+    if (!count(row.words) || !row.words) return {text:'预设思维链写了 ' + row.chars + ' 字。'};
+    if (row.chars < row.words) {
+        const wrote = row.chars + ' 字';
+        const short = (row.words - row.chars) + ' 字';
+        return {short:true, text:choose(row, [
+            '预设思维链只写了 ' + wrote + '，还差 ' + short + '。',
+            '数了一遍，预设思维链写了 ' + wrote + '，还差 ' + short + '才达标。',
+            '预设思维链写了 ' + wrote + '，再写 ' + short + '就够啦。',
+            '预设思维链收笔早了点，写了 ' + wrote + '，还差 ' + short + '。',
+            '预设思维链还差 ' + short + '，这回写了 ' + wrote + '。',
+        ])};
+    }
+    return {met:true, text:'预设思维链写够啦！'};
+}
+
+function usage(row, met) {
+    const {thoughts,target} = row;
+    if (!count(thoughts)) return choose(row, [
+        '接口没报思考用量，小狗看不出原生压住没。',
+        '小狗没拿到思考用量，还不知道原生有没有压住。',
+        '小狗没收到原生思考的用量，这局先不算输赢。',
+        '原生想了多少，接口这次没告诉小狗。',
+        '这次接口没给思考用量，小狗没法判断压制效果。',
+    ]);
+    if (thoughts === 0) return choose(row, [
+        '小狗来报喜，原生思考是 0 tokens！', '原生思考为零，小狗摇尾巴啦！', '这局原生思考 0 tokens！',
+        '小狗看过了，原生思考为零！', '原生思考为零，小狗今天状态不错！',
+    ]);
+    const used = thoughts + ' tokens';
+    if (!count(target)) return '小狗记下了，原生思考用了 ' + used + '。';
+    if (met) return choose(row, [
+        '原生思考用了 ' + used + '，稳稳压住啦！',
+        '原生用了 ' + used + '，没超出目标！',
+        '小狗守住目标啦，原生思考用了 ' + used + '。',
+        '原生思考 ' + used + '，这局达标啦！',
+        '这次原生用了 ' + used + '，压在目标以内了！',
+    ]);
+    const over = (thoughts - target) + ' tokens';
+    return choose(row, [
+        '原生没压住，用了 ' + used + '，超出目标 ' + over + '。',
+        '这局没压住，原生用了 ' + used + '，比目标多 ' + over + '。',
+        '原生想了 ' + used + '，超出目标 ' + over + '。',
+        '小狗没拦住，原生用了 ' + used + '，比目标多 ' + over + '。',
+        '原生思考用了 ' + used + '，超出目标 ' + over + '。这次没守住。',
+    ]);
+}
+
+function warning(row) {
+    const {requested,first,change,last} = routeSnapshot(row.modelRoute);
+    const label = change ? '接口回报的模型从 ' + first + ' 变成了 ' + change +
+        (last !== change ? '，后来又变成了 ' + last : '')
+        : '请求的是 ' + requested + '，接口回报的却是 ' + last;
+    return choose(row, [
+        '等等，小狗发现', '小狗核对了一下，', '小狗来报个情况，', '小狗看了一眼，', '这轮小狗发现',
+    ]) + label + '。' + (row.status === '已完成' ? '' : '回复没正常结束，') + '这局先不评分。';
 }
 
 export function battleReport(row) {
     if (!row) return null;
     const when = timing(row);
     const route = routeSummary(row);
-    if (route?.warning) {
-        const status = row.status === '已完成' ? '' : '本轮未正常完成。';
-        const usage = count(row.thoughts) ? '接口回报原生思考 ' + row.thoughts + ' tokens。' : '';
-        return { title:route.title, text:route.detail + '。' + status + '仅凭回报无法确认换模，本轮暂不评分。' + when + usage + preset(row) };
-    }
+    if (route?.warning) return {title:route.title, text:warning(row) + when.text};
     if (row.status !== '已完成') {
-        const why = row.status === '达到输出上限' ? '碰到输出上限啦，回复可能被截断了。'
-            : row.status === '已停止' ? '这轮提前停下了。'
+        const why = row.status === '达到输出上限' ? '写到输出上限啦，正文可能还没写完。'
+            : row.status === '已停止' ? '这轮提前停了。'
             : row.status === '内容被过滤' ? '这轮内容被过滤了。'
-            : row.status?.startsWith?.('HTTP ') || row.status === '接口报错' ? '接口返回了错误。'
-            : '这轮的完整数据没收齐。';
-        return { title:'暂不评分', text:why + '小狗先记下耗时。' + when };
+            : row.status?.startsWith?.('HTTP ') || row.status === '接口报错' ? '接口报错了。'
+            : '这轮数据没收齐。';
+        return {title:'暂不评分',text:why + when.text};
     }
-    const {thoughts, target} = row;
+    const {thoughts,target} = row;
     const known = count(thoughts);
-    const goal = count(target);
-    const met = known && goal && thoughts <= target;
-    const both = met && row.protect && row.closed && !row.ambiguous && !row.malformed &&
-        count(row.chars) && count(row.words) && row.words > 0 && row.chars >= row.words;
-    const longWait = row.stream && valid(row.first) && valid(row.headersAt) &&
-        row.headersAt >= 30 && row.headersAt <= row.first && row.headersAt >= row.first * 0.75;
-    const fast = row.stream && valid(row.first) && row.first <= 5;
-    const title = both ? '双重达标' : thoughts === 0 ? '零思考回报' : met ? '目标达成'
-        : known && goal ? '小狗尽力局' : longWait ? 'PVP 幸存者' : fast ? '极速出字'
-        : !known ? '用量未知' : '本轮小结';
-    let usage;
-    if (!known) {
-        usage = valid(row.fragmentEstimate) ? '只收到了推理片段，原生用量还不能确定。'
-            : choose(row, ['接口没单报原生用量，小狗不猜啦。','这轮没拿到原生思考用量。','原生用了多少？接口这次没说。']);
-    } else {
-        const intro = both ? choose(row,['双喜临门！','小狗来报喜啦！','两项目标都拿下啦！'])
-            : met ? choose(row,['漂亮！','这局达标啦！','小狗摇尾巴啦！']) : '';
-        const result = !goal ? '。' : met ? (both ? '。' : '，达成软目标。')
-            : '，比软目标多了 ' + (thoughts - target) + '。';
-        usage = intro + '接口回报原生思考 ' + thoughts + ' tokens' + result;
+    const met = known && count(target) && thoughts <= target;
+    const story = preset(row);
+    if (met && story.met) {
+        const result = thoughts === 0 ? '原生思考卡掉了（0 tokens）' : '原生思考用了 ' + thoughts + ' tokens，没超出目标';
+        return {title:'双重达标', text:when.text + result + choose(row, [
+            '，预设思维链也写够了！小狗申请加鸡腿！',
+            '，预设思维链也达标啦！这局值得摇尾巴。',
+            '，预设思维链也写够啦！小狗来报喜了。',
+            '，预设思维链也够字数。两项目标都拿下啦！',
+            '，预设思维链也写足了。小狗这局能得两朵小红花吗？',
+        ])};
     }
-    return { title, text:when + usage + preset(row) };
+    const over = known && count(target) && !met;
+    const title = !known ? '用量未知' : over ? '小狗尽力局'
+        : story.short ? '预设发挥不足' : when.longWait ? 'PVP 幸存者' : when.fast ? '极速出字'
+        : thoughts === 0 ? '原生零思考' : met ? '原生压制成功' : '本轮小结';
+    const closing = over && !story.short ? '下局再战！' : '';
+    const outcome = story.short && thoughts === 0 ? '原生思考为零。' : usage(row,met);
+    return {title,text:when.text + outcome + (story.text || '') + closing};
 }
 
 export function renderBattle(box, row) {

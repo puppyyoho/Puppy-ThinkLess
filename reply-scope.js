@@ -1,11 +1,18 @@
+import { tauriReplies } from './tauri.js?v=2.9.2';
+
 const replyTypes = new Set(['normal', 'regenerate', 'swipe', 'continue']);
 
 // ST filters the prompt into a new array, retaining the individual message
 // objects. A side API can use the same model and type without sharing these.
-export function trackReplies(ctx, host, observe, missed) {
+export function trackReplies(ctx, host, observe, missed, monitoring = () => true) {
     const { eventSource, eventTypes } = ctx;
     let prompts = new WeakMap();
     let legacyType, pending, expiry;
+    const tt = host.__TAURITAVERN__ && tauriReplies(on, () => host.SillyTavern.getContext(), replyTypes, monitoring, (data, local) => {
+        clearPending();
+        if (!monitoring()) return;
+        try { observe(data, undefined, undefined, {local, passive:true}); } catch { missed(); }
+    });
 
     function clearPending() {
         clearTimeout(expiry);
@@ -25,27 +32,32 @@ export function trackReplies(ctx, host, observe, missed) {
     }
     function take(input, init) {
         if (!pending || typeof init?.body !== 'string' || init.method?.toUpperCase() !== 'POST') return;
-        const { data, signal } = pending;
+        const { data, signal, passive } = pending;
         if (signal && (signal.aborted || signal !== init.signal)) return;
         const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, host.location.href);
-        if (url.origin !== host.location.origin || url.pathname !== '/api/backends/chat-completions/generate') return;
+        // URL.origin may be "null" for tauri:// origins. Compare the scheme
+        // and authority explicitly so another custom origin cannot match.
+        const page = new URL(host.location.href);
+        if (url.protocol !== page.protocol || url.host !== page.host ||
+            url.pathname !== '/api/backends/chat-completions/generate') return;
         if (JSON.stringify(data) !== init.body) return;
+        tt?.clear();
         clearPending();
-        return data;
+        return {data, passive};
     }
-    // Preserve properties of the installed fetch (TwinTail checks its marker
+    // Preserve properties of the installed fetch (other extensions may check markers
     // periodically). Restore it before forwarding ST's request so retries and
     // rewritten requests stay inside the same observed promise.
     function wrap(previous) {
         const observer = new Proxy(previous, {
             apply(target, receiver, args) {
                 if (pending?.observer !== observer) return Reflect.apply(target, receiver, args);
-                let data;
-                try { data = take(args[0], args[1]); } catch { /* Let fetch validate its arguments. */ }
-                const signal = data && args[1].signal;
+                let match;
+                try { match = take(args[0], args[1]); } catch { /* Let fetch validate its arguments. */ }
+                const signal = match && args[1].signal;
                 const request = Reflect.apply(target, receiver, args);
-                if (data) {
-                    try { observe(data, signal, request); } catch { missed(); }
+                if (match) {
+                    try { observe(match.data, signal, request, {passive:match.passive}); } catch { missed(); }
                 }
                 return request;
             },
@@ -61,6 +73,7 @@ export function trackReplies(ctx, host, observe, missed) {
     });
     function remember(prompt, dryRun) {
         if (dryRun || !Array.isArray(prompt)) return;
+        tt?.remember(prompt, legacyType);
         const ticket = { type: legacyType, count: 0 };
         for (const message of prompt) {
             if (!message || typeof message !== 'object') continue;
@@ -82,6 +95,7 @@ export function trackReplies(ctx, host, observe, missed) {
     on('GENERATION_STOPPED', reset);
 
     return {
+        copied: data => !pending && tt?.copied(data) === true,
         claim(data) {
             const messages = data?.messages;
             if (!Array.isArray(messages) || !messages.length) return false;
@@ -89,9 +103,10 @@ export function trackReplies(ctx, host, observe, missed) {
             if (!ticket || ticket.count !== messages.length ||
                 !messages.every(message => prompts.get(message) === ticket)) return false;
             for (const message of messages) prompts.delete(message);
+            if (data.json_schema && replyTypes.has(data.type ?? ticket.type)) tt?.clear();
             return !data.json_schema && replyTypes.has(data.type ?? ticket.type);
         },
-        expect(data, signal) {
+        expect(data, signal, passive = false) {
             clearPending();
             try {
                 // A getter may delegate to whatever its setter receives. Wrapping
@@ -101,7 +116,7 @@ export function trackReplies(ctx, host, observe, missed) {
                 const previous = host.fetch;
                 const observer = wrap(previous);
                 host.fetch = observer;
-                pending = { data, signal, previous, observer };
+                pending = { data, signal, previous, observer, passive };
             } catch { return false; }
             // Don't retain a cancelled request if another listener stops dispatch.
             expiry = setTimeout(expire, 30000);

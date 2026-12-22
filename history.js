@@ -1,10 +1,10 @@
 import { fingerprint } from './profiles.js?v=2.8.2';
 import { showAdvice } from './advice.js?v=2.8.2';
 import { phase, fragmentEstimate, families } from './core.js?v=2.9.0';
-import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.9.0';
+import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.9.2';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.9.1';
-import { renderBattle } from './battle.js?v=2.9.0';
+import { copyDiagnosis, summarize } from './reports.js?v=2.9.2';
+import { renderBattle } from './battle.js?v=2.9.2';
 import { routeSnapshot, routeSummary } from './model-route.js?v=2.9.0';
 
 const key = 'puppyThinkLess.stats.v2';
@@ -16,7 +16,7 @@ export function snapshot(r, duration) {
     return {
         profileId:r.profileId, channelId:r.channelId,
         tagId:r.protect ? fingerprint(r.tagMode==='manual' ? r.tagName : 'auto:'+JSON.stringify(r.tagOptions || [])) : undefined,
-        id: r.id, at: r.at, mode: r.mode, vertex: !!r.vertex, openai: !!r.openai, openrouter: !!r.openrouter, status: phase(r, true),
+        id: r.id, at: r.at, mode: r.mode, tauri:r.tauri || undefined, vertex: !!r.vertex, openai: !!r.openai, openrouter: !!r.openrouter, status: phase(r, true),
         family: families.includes(r.family) ? r.family : undefined,
         modelRoute:routeSnapshot(r.modelRoute),
         nativeForward:r.nativeForward === true,

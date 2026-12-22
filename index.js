@@ -1,19 +1,20 @@
 import { yaml } from '/lib.js';
-import { mountUpdates, version } from './updates.js?v=2.9.1';
+import { mountUpdates, version } from './updates.js?v=2.9.2';
 import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.0';
 import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.0';
 import { startRoute, routeSummary } from './model-route.js?v=2.9.0';
 import { backendMode } from './native.js?v=2.9.0';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.0';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.2';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.9.1';
-import { trackReplies } from './reply-scope.js?v=2.9.1';
-import { renderBattle } from './battle.js?v=2.9.0';
+import { snapshot, historyPanel } from './history.js?v=2.9.2';
+import { trackReplies } from './reply-scope.js?v=2.9.2';
+import { tauriObserveOnly } from './tauri.js?v=2.9.2';
+import { renderBattle } from './battle.js?v=2.9.2';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.9.1';
+import { copyDiagnosis } from './reports.js?v=2.9.2';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
@@ -21,6 +22,7 @@ import { mountVertexInstaller } from './vertex-installer.js?v=2.8.6';
 import { mountTermux } from './termux.js?v=2.8.6';
 
 const context = () => SillyTavern.getContext();
+const tauri = !!window.__TAURITAVERN__;
 const backend = () => backendMode(context().chatCompletionSettings, document);
 const ctx = context();
 const key = 'puppyThinkLess';
@@ -381,6 +383,7 @@ function showProfile() {
     forget.hidden = !memory.saved;
 }
 function observeOnly(cfg) {
+    if (tauri && tauriObserveOnly(cfg)) return true;
     const source = cfg?.chat_completion_source;
     if (!['openai','custom'].includes(source)) return false;
     const model = source === 'openai' ? cfg.openai_model : cfg.custom_model;
@@ -399,7 +402,7 @@ function sync() {
     const support = backend();
     const managed = !router && (vertex || native || cfg?.chat_completion_source==='custom');
     const builtin = managed && support === 'native';
-    $p('[data-vertex-patch]').hidden = !managed || support !== 'legacy';
+    $p('[data-vertex-patch]').hidden = tauri || !managed || support !== 'legacy';
     const banner = $p('[data-native-forward]');
     banner.hidden = !managed || support === 'legacy';
     banner.textContent = builtin ? '原生支持 · 无需补丁' : '未识别新版转发功能，请刷新酒馆。';
@@ -677,17 +680,26 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
     });
 }
 
-const replies = trackReplies(ctx, window, observeReply, missedReply);
+function replyConfig(data, passive) {
+    const settings = base.independent ? memory.resolve(profileFor(context(),data)) : s;
+    if (tauri && (passive || tauriObserveOnly(data))) {
+        if (!settings.monitor || settings.mode === 'off') return;
+        return {...effectiveSettings(settings),mode:'observe',protection:'check',usage:false,resume:false,composition:false};
+    }
+    return requestSettings(data,settings,yaml,backend());
+}
+const replies = trackReplies(ctx, window, observeReply, missedReply, () => s.monitor && s.mode !== 'off');
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
-    if (!replies.claim(data)) return;
-    const config = requestSettings(data, base.independent ? memory.resolve(profileFor(context(),data)) : s, yaml,backend());
+    const copied = !replies.claim(data);
+    if (copied && !replies.copied(data)) return;
+    const config = replyConfig(data, copied);
     if (!config) return;
     refreshProfile();
     sync();
     if (config.mode !== 'observe') reset();
     if (config.monitor) {
         const signal = data.stream ? context().streamingProcessor?.abortController?.signal : undefined;
-        if (!replies.expect(data, signal)) missedReply();
+        if (!replies.expect(data, signal, copied)) missedReply();
     }
     if (config.mode === 'observe') return;
     const vertexMenu=data.chat_completion_source==='vertexai' ? document.getElementById('model_vertexai_select') : null;
@@ -746,6 +758,7 @@ function draw(r, now, done) {
     $p('[data-time]').textContent = seconds(now);
     const info = [];
     if (r.localAt != null && r.first == null) info.push('酒馆出字约 ' + seconds(r.localAt) + '（本地观察）');
+    if (r.localDone) info.push('本地统计输出 ' + r.outputChars + ' 字');
     if (r.localDone && r.protect) info.push('按酒馆收到的正文核对预设');
     if (r.candidates != null) info.push('候选输出 ' + r.candidates + ' tokens');
     const report = done && fullReport(r, phase(r, true));
@@ -819,16 +832,16 @@ function missedReply() {
     $p('[data-result]').textContent = '本轮统计不可用，请刷新酒馆后重试。';
 }
 
-function observeReply(d, signal, request) {
+function observeReply(d, signal, request, {passive:onlyObserve, local} = {}) {
     const profile = connectionFor(context(),d);
-    const s = requestSettings(d, base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view, yaml,backend());
+    const s = replyConfig(d, onlyObserve);
     if (!s?.monitor) return;
     const passive = s.mode === 'observe';
     const effective = withPresetMinimum(s,d.messages,d.type);
     const {hint, sent, controlSent,footerSent} = passive ? {} : inspectHints(d.messages,effective);
-    const at = Date.now();
+    const at = Date.now() - Math.round((local?.duration ?? 0) * 1000);
     const r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
-        profileId:profile?.id, channelId:profile?.channelId,
+        profileId:profile?.id, channelId:profile?.channelId, tauri:tauri && (local != null || tauriObserveOnly(d)),
         mode: s.mode, family: passive ? undefined : modelFamily(d.model),
         // Observe-only requests may replace the model in the user's additional body.
         modelRoute: startRoute(passive ? undefined : d.model),
@@ -844,7 +857,7 @@ function observeReply(d, signal, request) {
     const tag=d.puppy_openai;
     r.openaiMarked=!!tag && tag.source===d.chat_completion_source && tag.model===d.model && tag.effort===r.effort && tag.route===r.route;
     let routeLabel = routeText(r);
-    if (passive) $p('[data-status]').textContent = channelName(r) + ' · 仅统计 · 未修改请求';
+    if (passive) $p('[data-status]').textContent = local ? 'TT 酒馆 · 按收到的正文统计' : channelName(r) + ' · 仅统计 · 未修改请求';
     if (r.route === 'skip' || (hint && !sent)) {
         const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
         const notes = $p('[data-status]').textContent.split(' · ').slice(1)
@@ -853,7 +866,7 @@ function observeReply(d, signal, request) {
         if (hint && !sent) routeLabel += ' · 提示词未确认';
     }
     if (hint && !sent) r.hintMissing = true;
-    const reportTicket = activity.begin(d);
+    const reportTicket = local ? undefined : activity.begin(d);
     const check = passive ? undefined : guard.arm(r, d, signal);
     const progress = r.stream ? trackOutput(context, signal) : undefined;
     const proc = progress ? context().streamingProcessor : undefined;
@@ -868,7 +881,7 @@ function observeReply(d, signal, request) {
     };
     showRequest();
     const start = performance.now();
-    const elapsed = () => (performance.now() - start) / 1000;
+    const elapsed = () => local?.duration ?? (performance.now() - start) / 1000;
     let finishDisplay;
     try { finishDisplay = observeDisplay(SillyTavern.getContext(), signal, r, elapsed); } catch { /* timing is optional */ }
     clearInterval(timer);
@@ -882,7 +895,7 @@ function observeReply(d, signal, request) {
             draw(r, now, false);
         }
     }, 250);
-    request.then(async response => {
+    async function readResponse(response) {
         r.headersAt = elapsed();
         const result=forwardingResult(r,response);
         if (id === generation && response.ok && !r.nativeForward && !r.openrouter && (r.route === 'vertex' || r.openaiMarked)) {
@@ -902,9 +915,18 @@ function observeReply(d, signal, request) {
         }
         if (!response.ok) r.failure = 'HTTP ' + response.status;
         else await observeUsage(response, r, elapsed, proc, signal, id);
-    }, error => {
+    }
+    function readLocal() {
+        r.localAt = local.localAt;
+        r.localDone = true;
+        r.statsLost = true;
+        countOutput(r,local.text,true);
+        if (r.protect) countPreset(r,local.text);
+    }
+    const observation = local ? Promise.resolve().then(readLocal) : request.then(readResponse, error => {
         r.failure = signal?.aborted || error?.name === 'AbortError' ? '已停止' : '请求中断';
-    }).catch(() => {
+    });
+    observation.catch(() => {
         r.statsLost = true;
     }).finally(async () => {
         countOutput(r,'',true);
@@ -925,6 +947,6 @@ function observeReply(d, signal, request) {
             if (battleToggle.checked) renderBattle(battle, row);
         }
         saveRow(row);
-        activity.complete(reportTicket,row);
+        if (!local) activity.complete(reportTicket,row);
     });
 }
