@@ -1,18 +1,18 @@
 import { yaml } from '/lib.js';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.0-beta.3';
-import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.0-beta.3';
-import { startRoute, routeSummary } from './model-route.js?v=2.9.0-beta.3';
-import { backendMode } from './native.js?v=2.9.0-beta.3';
-import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.0-beta.3';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.0';
+import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.0';
+import { startRoute, routeSummary } from './model-route.js?v=2.9.0';
+import { backendMode } from './native.js?v=2.9.0';
+import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.0';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.9.0-beta.3';
+import { snapshot, historyPanel } from './history.js?v=2.9.0';
 import { trackReplies } from './reply-scope.js?v=2.8.8';
-import { renderBattle } from './battle.js?v=2.9.0-beta.3';
+import { renderBattle } from './battle.js?v=2.9.0';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.9.0-beta.3';
+import { copyDiagnosis } from './reports.js?v=2.9.0';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
@@ -67,7 +67,7 @@ const heliumLevels = [
 const panel = host.attachShadow({ mode: 'open' });
 const $p = selector => panel.querySelector(selector);
 panel.innerHTML = `
-<link rel="stylesheet" href="${new URL('./style.css?v=2.9.0-beta.3', import.meta.url).href}">
+<link rel="stylesheet" href="${new URL('./style.css?v=2.9.0', import.meta.url).href}">
 <div class="live-pill" hidden aria-hidden="true">
  <div data-metrics>
   <b data-live-label></b><span data-live-time></span>
@@ -94,7 +94,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.9 β3
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.9.0
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -238,7 +238,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.9.0-beta.3</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.9.0</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">

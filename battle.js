@@ -1,4 +1,4 @@
-import { routeSummary } from './model-route.js?v=2.9.0-beta.3';
+import { routeSummary } from './model-route.js?v=2.9.0';
 
 // A record already has a random ID. Reuse it to vary the copy without
 // storing a second history, chat content, or a generated summary.

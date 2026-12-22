@@ -1,5 +1,5 @@
-import { readRoute } from './model-route.js?v=2.9.0-beta.3';
-import { nativeTargetMatches, nativeRoute } from './native.js?v=2.9.0-beta.3';
+import { readRoute } from './model-route.js?v=2.9.0';
+import { nativeTargetMatches, nativeRoute } from './native.js?v=2.9.0';
 
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
