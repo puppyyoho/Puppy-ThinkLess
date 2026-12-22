@@ -1,4 +1,4 @@
-import { tauriReplies } from './tauri.js?v=2.9.2';
+import { foregroundReplies } from './foreground.js?v=2.9.3';
 
 const replyTypes = new Set(['normal', 'regenerate', 'swipe', 'continue']);
 
@@ -8,7 +8,7 @@ export function trackReplies(ctx, host, observe, missed, monitoring = () => true
     const { eventSource, eventTypes } = ctx;
     let prompts = new WeakMap();
     let legacyType, pending, expiry;
-    const tt = host.__TAURITAVERN__ && tauriReplies(on, () => host.SillyTavern.getContext(), replyTypes, monitoring, (data, local) => {
+    const foreground = foregroundReplies(on, () => host.SillyTavern?.getContext?.() ?? ctx, replyTypes, monitoring, (data, local) => {
         clearPending();
         if (!monitoring()) return;
         try { observe(data, undefined, undefined, {local, passive:true}); } catch { missed(); }
@@ -41,7 +41,7 @@ export function trackReplies(ctx, host, observe, missed, monitoring = () => true
         if (url.protocol !== page.protocol || url.host !== page.host ||
             url.pathname !== '/api/backends/chat-completions/generate') return;
         if (JSON.stringify(data) !== init.body) return;
-        tt?.clear();
+        foreground.clear();
         clearPending();
         return {data, passive};
     }
@@ -69,11 +69,17 @@ export function trackReplies(ctx, host, observe, missed, monitoring = () => true
     }
     on('GENERATION_STARTED', (type, options, dryRun) => {
         // Early 1.13 releases omit type from the chat completion settings.
-        if (!dryRun) legacyType = type;
+        if (dryRun) return;
+        if (replyTypes.has(type)) {
+            prompts = new WeakMap();
+            clearPending();
+        }
+        legacyType = type;
     });
-    function remember(prompt, dryRun) {
+    function remember(getPrompt, dryRun) {
+        const prompt = getPrompt();
         if (dryRun || !Array.isArray(prompt)) return;
-        tt?.remember(prompt, legacyType);
+        foreground.remember(getPrompt, legacyType);
         const ticket = { type: legacyType, count: 0 };
         for (const message of prompt) {
             if (!message || typeof message !== 'object') continue;
@@ -82,9 +88,9 @@ export function trackReplies(ctx, host, observe, missed, monitoring = () => true
         }
     }
     if (eventTypes.GENERATE_AFTER_DATA) {
-        on('GENERATE_AFTER_DATA', (data, dryRun) => remember(data?.prompt, dryRun));
+        on('GENERATE_AFTER_DATA', (data, dryRun) => remember(() => data?.prompt, dryRun));
     } else {
-        on('CHAT_COMPLETION_PROMPT_READY', data => remember(data?.chat, data?.dryRun));
+        on('CHAT_COMPLETION_PROMPT_READY', data => remember(() => data?.chat, data?.dryRun));
     }
     function reset() {
         prompts = new WeakMap();
@@ -95,16 +101,27 @@ export function trackReplies(ctx, host, observe, missed, monitoring = () => true
     on('GENERATION_STOPPED', reset);
 
     return {
-        copied: data => !pending && tt?.copied(data) === true,
+        copied: data => !!host.__TAURITAVERN__ && !pending && foreground.copied(data, true),
         claim(data) {
             const messages = data?.messages;
             if (!Array.isArray(messages) || !messages.length) return false;
             const ticket = prompts.get(messages[0]);
-            if (!ticket || ticket.count !== messages.length ||
-                !messages.every(message => prompts.get(message) === ticket)) return false;
-            for (const message of messages) prompts.delete(message);
-            if (data.json_schema && replyTypes.has(data.type ?? ticket.type)) tt?.clear();
-            return !data.json_schema && replyTypes.has(data.type ?? ticket.type);
+            const original = ticket && ticket.count === messages.length &&
+                messages.every(message => prompts.get(message) === ticket);
+            if (!original) {
+                // Keep TT copies read-only. For ST require the complete foreground request.
+                if (host.__TAURITAVERN__ || pending || !foreground.copied(data)) return false;
+            } else {
+                if (!replyTypes.has(data.type ?? ticket.type)) return false;
+                if (data.json_schema) {
+                    foreground.clear();
+                    for (const message of messages) prompts.delete(message);
+                    return false;
+                }
+            }
+            prompts = new WeakMap();
+            foreground.claimed();
+            return true;
         },
         expect(data, signal, passive = false) {
             clearPending();

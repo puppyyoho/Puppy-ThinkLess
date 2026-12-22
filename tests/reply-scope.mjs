@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { EventEmitter } from 'node:events';
 import { trackReplies } from '../reply-scope.js';
+import { defaults, prepare, requestSettings } from '../core.js';
 
 const path = '/api/backends/chat-completions/generate';
 const post = (data,signal) => ({method:'POST',signal,body:JSON.stringify(data)});
 function setup() {
     const events = new EventEmitter();
-    const eventTypes = Object.fromEntries(['GENERATION_STARTED','GENERATE_AFTER_DATA','GENERATION_STOPPED','CHAT_CHANGED'].map(k=>[k,k]));
+    const eventTypes = Object.fromEntries(['GENERATION_STARTED','GENERATE_AFTER_DATA','GENERATION_STOPPED','CHAT_CHANGED',
+        'MESSAGE_RECEIVED','STREAM_TOKEN_RECEIVED','GENERATION_ENDED'].map(k=>[k,k]));
     const seen = [], calls = [];
     const host = {
         location:new URL('http://localhost:8000/'),
@@ -17,8 +19,9 @@ function setup() {
             return Promise.resolve(new Response('reply'));
         },
     };
-    const tracker = trackReplies({eventSource:events,eventTypes},host,
-        (data,signal,request)=>seen.push({data,signal,request}),()=>seen.push('missed'));
+    const ctx = {eventSource:events,eventTypes};
+    const tracker = trackReplies(ctx,host,
+        (data,signal,request,options)=>seen.push({data,signal,request,...options}),()=>seen.push('missed'));
     function reply(type='normal',stream=true) {
         const messages = [{role:'user',content:'chat'}];
         const data = {model:'pg-gemini-4-carbon',type,messages,stream,chat_completion_source:'custom'};
@@ -26,8 +29,90 @@ function setup() {
         events.emit('GENERATE_AFTER_DATA',{prompt:[...messages]},false);
         return data;
     }
-    return {host,tracker,events,reply,seen,calls};
+    return {host,tracker,events,reply,seen,calls,ctx};
 }
+
+function foreground(type='normal',stream=true) {
+    const env = setup();
+    const {events,ctx} = env;
+    const model = 'gemini-4-neon', custom_url = 'https://relay.example/v1';
+    Object.assign(ctx,{mainApi:'openai',chatId:'a',chat:[],
+        chatCompletionSettings:{chat_completion_source:'custom',custom_model:model,custom_url}});
+    const event = {prompt:[{role:'system',content:'system'},null,{role:'user',content:[{type:'text',text:'chat'}]}]};
+    events.emit('GENERATION_STARTED',type,{},false);
+    events.emit('GENERATE_AFTER_DATA',event,false);
+    if (stream) ctx.streamingProcessor = {type,messageId:0,abortController:new AbortController(),result:''};
+    const data = {model,type,stream,custom_url,chat_completion_source:'custom',reasoning_effort:'high',
+        messages:structuredClone(event.prompt.filter(Boolean))};
+    return {...env,data,event,signal:ctx.streamingProcessor?.abortController.signal};
+}
+
+test('a full copy of the foreground prompt gets LOW and exactly one observation', async () => {
+    for (const type of ['normal','continue','regenerate','swipe']) for (const stream of [true,false]) {
+        const {host,tracker,data,event,signal,seen,events,ctx} = foreground(type,stream);
+        data.messages[0] = {content:'system',role:'system'};
+        assert.ok(tracker.claim(data));
+        assert.equal(tracker.claim({...data,messages:event.prompt.filter(Boolean)}),false);
+        const s = requestSettings(data,{...defaults,mode:'params'},JSON,'native');
+        prepare(data,s,JSON);
+        assert.equal(data.reasoning_effort,'low');
+        assert.equal(JSON.parse(data.custom_include_body).reasoning_effort,'low');
+        assert.ok(tracker.expect(data,signal));
+        if (stream) await host.fetch(path,post(data,new AbortController().signal));
+        assert.equal(seen.length,0);
+        const request = host.fetch(path,post(data,signal));
+        ctx.chat.push({mes:'reply'});
+        events.emit('MESSAGE_RECEIVED',0,type);
+        assert.equal(seen.length,1);
+        assert.equal(seen[0].request,request);
+        assert.equal(seen[0].passive,false);
+    }
+});
+
+test('a summary, changed model or different endpoint cannot take the foreground turn', () => {
+    const {data,ctx,tracker,event} = foreground();
+    for (const change of [
+        {type:'quiet'},{type:'impersonate'},{json_schema:{}},{model:'other'},
+        {custom_url:'https://other.example'},{chat_completion_source:'openai'},{stream:false},
+        {messages:[data.messages[0],{role:'user',content:'summarize'}]},
+        {messages:data.messages.slice(1)},{messages:data.messages.toReversed()},
+    ]) assert.equal(tracker.claim({...structuredClone(data),...change}),false);
+    ctx.chatId = 'b';
+    assert.equal(tracker.claim(data),false);
+    ctx.chatId = 'a';
+    event.prompt = structuredClone(data.messages);
+    event.prompt.push({role:'user',content:'new foreground text'});
+    assert.equal(tracker.claim(data),false);
+    assert.ok(tracker.claim({...data,messages:structuredClone(event.prompt)}));
+});
+
+test('stopped, expired and aborted turns cannot be revived by copied prompts', t => {
+    t.mock.method(globalThis,'setTimeout',()=>{});
+    for (const action of ['GENERATION_STOPPED','CHAT_CHANGED','GENERATION_ENDED','abort']) {
+        const {data,ctx,events,tracker} = foreground();
+        if (action === 'abort') ctx.streamingProcessor.abortController.abort();
+        else events.emit(action);
+        assert.equal(tracker.claim(data),false);
+    }
+});
+
+test('a missed ST request records only the final local reply and no fabricated usage', () => {
+    const {ctx,events,seen,tracker,data} = foreground();
+    assert.equal(tracker.claim({...data,messages:[{role:'user',content:'summary'}]}),false);
+    ctx.chat.push({mes:'reply'});
+    ctx.streamingProcessor.result='reply';
+    events.emit('STREAM_TOKEN_RECEIVED','reply');
+    events.emit('MESSAGE_RECEIVED',0,'quiet');
+    assert.equal(seen.length,0);
+    events.emit('MESSAGE_RECEIVED',0,'normal');
+    events.emit('MESSAGE_RECEIVED',0,'normal');
+    assert.equal(seen.length,1);
+    assert.equal(seen[0].request,undefined);
+    assert.equal(seen[0].passive,true);
+    assert.equal(seen[0].local.text,'reply');
+    assert.ok(seen[0].local.localAt >= 0);
+    assert.equal(seen[0].data.chat_completion_source,'custom');
+});
 
 test('retry and background wrappers can change the URL, body and signal without taking over statistics', async () => {
     const {host,tracker,reply,seen,calls} = setup();

@@ -1,5 +1,5 @@
 import { yaml } from '/lib.js';
-import { mountUpdates, version } from './updates.js?v=2.9.2';
+import { mountUpdates, version } from './updates.js?v=2.9.3';
 import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.2-tt.1';
 import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.2-tt.1';
 import { startRoute, routeSummary } from './model-route.js?v=2.9.0';
@@ -8,13 +8,13 @@ import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, rou
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
 import { snapshot, historyPanel } from './history.js?v=2.9.2';
-import { trackReplies } from './reply-scope.js?v=2.9.2';
-import { tauriObserveOnly } from './tauri.js?v=2.9.2';
+import { trackReplies } from './reply-scope.js?v=2.9.3';
+import { tauriObserveOnly } from './tauri.js?v=2.9.3';
 import { renderBattle } from './battle.js?v=2.9.2';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.9.2';
+import { copyDiagnosis } from './reports.js?v=2.9.3';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
@@ -689,7 +689,7 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
 
 function replyConfig(data, passive) {
     const settings = base.independent ? memory.resolve(profileFor(context(),data)) : s;
-    if (tauri && (passive || tauriObserveOnly(data))) {
+    if (passive || (tauri && tauriObserveOnly(data))) {
         if (!settings.monitor || settings.mode === 'off') return;
         return {...effectiveSettings(settings),mode:'observe',protection:'check',usage:false,resume:false,composition:false};
     }
@@ -864,7 +864,7 @@ function observeReply(d, signal, request, {passive:onlyObserve, local} = {}) {
     const tag=d.puppy_openai;
     r.openaiMarked=!!tag && tag.source===d.chat_completion_source && tag.model===d.model && tag.effort===r.effort && tag.route===r.route;
     let routeLabel = routeText(r);
-    if (passive) $p('[data-status]').textContent = local ? 'TT 酒馆 · 按收到的正文统计' : channelName(r) + ' · 仅统计 · 未修改请求';
+    if (passive) $p('[data-status]').textContent = local ? channelName(r) + ' · 按收到的正文统计' : channelName(r) + ' · 仅统计 · 未修改请求';
     if (r.route === 'skip' || (hint && !sent)) {
         const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
         const notes = $p('[data-status]').textContent.split(' · ').slice(1)

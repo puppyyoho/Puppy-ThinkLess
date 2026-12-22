@@ -1,4 +1,4 @@
-export const version = '2.9.2';
+export const version = '2.9.3';
 const day = 86400000;
 const changes = [
     ['🐶 小狗战报优化', '简化战报文案，新增 PVP 耗时与原生思考压制结果展示，优化小狗头像显示。'],
