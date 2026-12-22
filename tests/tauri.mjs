@@ -3,7 +3,86 @@ import { EventEmitter } from 'node:events';
 import assert from 'node:assert/strict';
 import { trackReplies } from '../reply-scope.js';
 import { tauriObserveOnly } from '../tauri.js';
-import { readUsage } from '../core.js';
+import { defaults, prepare, readUsage, requestSettings, routeOf } from '../core.js';
+import { backendMode } from '../native.js';
+
+const params = {...defaults,mode:'params'};
+const request = source => ({
+    chat_completion_source:source, model:'pg-gemini-4-carbon', reasoning_effort:'high',
+    stream:true, custom_include_body:'{"temperature":0.8}', custom_include_headers:'keep',
+    ...(source === 'custom' && {custom_api_format:'openai_compat'}),
+});
+
+test('TT controls all three channels without ST version indicators or patch markers', () => {
+    const cfg = {additional_parameters_by_source:{}};
+    const doc = {getElementById:()=>({textContent:'TauriTavern 2.5.1'}),querySelector:()=>null};
+    assert.equal(backendMode(cfg,doc),'unknown');
+    const mode = backendMode(cfg,doc,true);
+    assert.equal(mode,'tauri');
+    assert.equal(backendMode({},null,true),mode);
+    for (const [source,route] of [['custom','standard'],['openai','openai'],['vertexai','vertex']]) {
+        const d = request(source);
+        assert.equal(tauriObserveOnly(d),false);
+        const s = requestSettings(d,params,JSON,mode);
+        assert.equal(s.mode,'params');
+        assert.equal(s.nativeForward,true);
+        prepare(d,s,JSON);
+        assert.equal(routeOf(d,s,JSON),route);
+        assert.equal(d.reasoning_effort,'low');
+        assert.equal(d.additional_parameters,undefined);
+        assert.equal(d.custom_include_headers,'keep');
+        assert.deepEqual(JSON.parse(d.custom_include_body),source === 'vertexai'
+            ? {temperature:0.8} : {temperature:0.8,reasoning_effort:'low'});
+        assert.equal(Object.keys(d).some(key=>key.startsWith('puppy_')),false);
+    }
+});
+
+test('TT shallow overrides retain Google extras and stream options', () => {
+    for (const source of ['custom','openai']) {
+        const d = request(source);
+        d.custom_include_body = JSON.stringify([{old:1,other:2},null,{old:3,
+            extra_body:{google:{cached_content:'keep'},vendor:true},stream_options:{other:true}}]);
+        const s = requestSettings(d,{...defaults,usage:true,transport:'google',openaiTransport:'google'},JSON,'tauri');
+        prepare(d,s,JSON);
+        assert.equal(d.reasoning_effort,undefined);
+        assert.equal(routeOf(d,s,JSON),'google');
+        const body = JSON.parse(d.custom_include_body);
+        assert.deepEqual(body,{old:3,other:2,
+            extra_body:{vendor:true,google:{cached_content:'keep',thinking_config:{
+                thinking_level:'low',...(source === 'custom' && {include_thoughts:false})}}},
+            stream_options:{other:true,...(source === 'custom' && {include_usage:true})}});
+    }
+});
+
+test('TT preserves redirected, excluded and conflicting requests', () => {
+    for (const source of ['custom','openai','vertexai']) {
+        const vertex = source === 'vertexai';
+        for (const [override,route] of [
+            [{model:'unrelated'},'observe'],
+            [{custom_include_body:'{"model":"other"}'},'observe'],
+            [{custom_include_body:'invalid'},'observe'],
+            [{custom_exclude_body:'[" messages ",null]'},'observe'],
+            [{custom_exclude_body:vertex?'["generationConfig"]':'["reasoning_effort"]'},'skip'],
+            [{custom_include_body:vertex?{generationConfig:{temperature:1}}:{reasoning_effort:'high'}},'skip'],
+        ]) {
+            const d = {...request(source),...override};
+            const before = structuredClone(d);
+            const s = requestSettings(d,params,JSON,'tauri');
+            prepare(d,s,JSON);
+            assert.deepEqual(d,before);
+            assert.equal(routeOf(d,s,JSON),route);
+        }
+    }
+});
+
+test('TT Vertex Gemini 4 uses its LOW floor without changing Helium on OpenAI', () => {
+    for (const source of ['vertexai','openai']) {
+        const d = {...request(source),model:'gemini-4-helium'};
+        prepare(d,requestSettings(d,params,JSON,'tauri'),JSON);
+        assert.equal(d.reasoning_effort,source === 'vertexai' ? 'low' : 'minimal');
+    }
+    assert.equal(params.helium,'minimal');
+});
 
 const path = '/api/backends/chat-completions/generate';
 function setup() {

@@ -1,5 +1,5 @@
 import { readRoute } from './model-route.js?v=2.9.0';
-import { nativeTargetMatches, nativeRoute } from './native.js?v=2.9.0';
+import { nativeTargetMatches, nativeRoute } from './native.js?v=2.9.2-tt.1';
 
 // Pure request and response helpers. The host supplies its own YAML parser.
 export const defaults = {
@@ -85,7 +85,12 @@ export function requestSettings(data, s, yaml, backend = 'legacy') {
     if (!modern && !['openai','custom'].includes(source)) return matches(data,s) ? s : undefined;
     let control = matches(data,s);
     if (modern) {
-        if (backend === 'native' && control && nativeTargetMatches(data,yaml)) return {...s,nativeForward:true};
+        const tauri = backend === 'tauri';
+        if ((backend === 'native' || tauri) && control && nativeTargetMatches(data,yaml,tauri)) {
+            // TT maps Gemini 4 MINIMAL to LOW on Vertex. Keep saved preferences for other sources.
+            if (tauri && source === 'vertexai') s = {...s,helium:'low'};
+            return {...s,nativeForward:true,tauriForward:tauri};
+        }
         control = false;
     } else if (control && source === 'custom' && data.custom_include_body) {
         try {

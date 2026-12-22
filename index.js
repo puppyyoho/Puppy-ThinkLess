@@ -1,9 +1,9 @@
 import { yaml } from '/lib.js';
 import { mountUpdates, version } from './updates.js?v=2.9.2';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.0';
-import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.0';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.2-tt.1';
+import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.2-tt.1';
 import { startRoute, routeSummary } from './model-route.js?v=2.9.0';
-import { backendMode } from './native.js?v=2.9.0';
+import { backendMode } from './native.js?v=2.9.2-tt.1';
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.2';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
@@ -23,7 +23,7 @@ import { mountTermux } from './termux.js?v=2.8.6';
 
 const context = () => SillyTavern.getContext();
 const tauri = !!window.__TAURITAVERN__;
-const backend = () => backendMode(context().chatCompletionSettings, document);
+const backend = () => backendMode(context().chatCompletionSettings, document, tauri);
 const ctx = context();
 const key = 'puppyThinkLess';
 const stable = ctx.extensionSettings[key];
@@ -385,10 +385,12 @@ function showProfile() {
 function observeOnly(cfg) {
     if (tauri && tauriObserveOnly(cfg)) return true;
     const source = cfg?.chat_completion_source;
-    if (!['openai','custom'].includes(source)) return false;
-    const model = source === 'openai' ? cfg.openai_model : cfg.custom_model;
+    if (!['openai','custom'].includes(source) && !(tauri && source === 'vertexai')) return false;
+    const model = cfg[source + '_model'];
+    const params = tauri && cfg.additional_parameters_by_source ? cfg.additional_parameters_by_source[source] ?? {} : null;
     const data = {chat_completion_source:source, model, custom_url:cfg.custom_url,
-        custom_include_body:cfg.custom_include_body, custom_exclude_body:cfg.custom_exclude_body,
+        custom_include_body:params ? params.include_body : cfg.custom_include_body,
+        custom_exclude_body:params ? params.exclude_body : cfg.custom_exclude_body,
         additional_parameters:cfg.additional_parameters?.[source]};
     return requestSettings(data,{...s,monitor:true},yaml,backend())?.mode === 'observe';
 }
@@ -401,21 +403,21 @@ function sync() {
     const native = cfg?.chat_completion_source === 'openai';
     const support = backend();
     const managed = !router && (vertex || native || cfg?.chat_completion_source==='custom');
-    const builtin = managed && support === 'native';
+    const builtin = managed && (support === 'native' || support === 'tauri');
+    const passive = observeOnly(cfg);
     $p('[data-vertex-patch]').hidden = tauri || !managed || support !== 'legacy';
     const banner = $p('[data-native-forward]');
-    banner.hidden = !managed || support === 'legacy';
-    banner.textContent = builtin ? '原生支持 · 无需补丁' : '未识别新版转发功能，请刷新酒馆。';
-    const passive = observeOnly(cfg);
+    banner.hidden = !managed || support === 'legacy' || (tauri && passive);
+    banner.textContent = tauri ? 'TT 酒馆 · 无需补丁' : builtin ? '原生支持 · 无需补丁' : '未识别新版转发功能，请刷新酒馆。';
     patchSource = cfg?.chat_completion_source;
     patchPassive = passive;
     showPatchState();
     const pure=s.mode==='params';
     const model=vertex ? cfg.vertexai_model : native ? cfg.openai_model
         : cfg?.chat_completion_source==='openrouter' ? cfg.openrouter_model : cfg?.custom_model;
-    const effort=effortFor(model,s).toUpperCase();
+    const effort=tauri && vertex ? 'LOW' : effortFor(model,s).toUpperCase();
     const helium=$p('[data-page=helium]');
-    helium.hidden=passive || modelFamily(model)!=='Helium' || ['off','prompt','preset'].includes(s.mode);
+    helium.hidden=passive || (tauri && vertex) || modelFamily(model)!=='Helium' || ['off','prompt','preset'].includes(s.mode);
     helium.querySelector('span').textContent=effort;
     const budget = ['soft','prompt'].includes(s.mode);
     $p('[data-page=mode]').disabled = passive;
@@ -425,6 +427,7 @@ function sync() {
     route.disabled = vertex || router;
     route.querySelector('span').textContent = native ? routes[s.openaiTransport] : vertex ? routes.vertex : router ? routes.openrouter : routes[s.transport];
     $p('[data-route-note]').textContent = managed && support === 'unknown' ? '暂时只统计用量，请刷新酒馆确认版本。'
+        : tauri && tauriObserveOnly(cfg) ? '当前接口格式仅支持统计。'
         : passive ? '当前模型或附加参数仅支持统计。可在「更多设置」中开关统计或指定额外模型 ID。' : [
         s.mode === 'direct' ? '直接按预设开篇，保留可见栏目。' : '',
         s.mode === 'preset' ? (s.preserve ? '沿用酒馆原有思考设置。' : '未启用篇幅保护，当前只观察请求。')
@@ -640,7 +643,11 @@ for (const btn of panel.querySelectorAll('[data-n]')) btn.addEventListener('clic
 });
 function refreshProfile(force = false) {
     const p = profileFor(context());
-    if (!force && p?.id === memory.current?.id) return;
+    if (!force && p?.id === memory.current?.id) {
+        // TT can change the API format or body overrides without changing the profile.
+        if (tauri) sync();
+        return;
+    }
     if (base.independent || force) guard.cancel();
     memory.select(p);
     options = [];
