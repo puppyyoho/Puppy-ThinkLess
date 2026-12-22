@@ -2,14 +2,52 @@ const replyTypes = new Set(['normal', 'regenerate', 'swipe', 'continue']);
 
 // ST filters the prompt into a new array, retaining the individual message
 // objects. A side API can use the same model and type without sharing these.
-export function trackReplies(ctx) {
+export function trackReplies(ctx, host, observe, missed) {
     const { eventSource, eventTypes } = ctx;
     let prompts = new WeakMap();
     let legacyType, pending, expiry;
+    const wrappers = new WeakMap();
 
     function clearPending() {
         clearTimeout(expiry);
         pending = undefined;
+    }
+    function expire() {
+        if (!pending) return;
+        const stopped = pending.signal?.aborted;
+        clearPending();
+        if (!stopped) missed();
+    }
+    function take(input, init) {
+        if (!pending || typeof init?.body !== 'string' || init.method?.toUpperCase() !== 'POST') return;
+        const { data, signal } = pending;
+        if (signal && (signal.aborted || signal !== init.signal)) return;
+        const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, host.location.href);
+        if (url.origin !== host.location.origin || url.pathname !== '/api/backends/chat-completions/generate') return;
+        if (JSON.stringify(data) !== init.body) return;
+        clearPending();
+        return data;
+    }
+    // Observe ST's own call before retry/background extensions rewrite the
+    // URL, body or signal. Their final response still goes to ST unchanged.
+    function ensureObserver() {
+        const previous = host.fetch;
+        const existing = wrappers.get(previous);
+        if (existing === previous) return;
+        function wrapped(input, init) {
+            let data;
+            try { data = take(input, init); } catch { /* Let fetch handle invalid inputs. */ }
+            const signal = data && init.signal;
+            const request = previous.apply(this, arguments);
+            if (data) {
+                try { observe(data, signal, request); } catch { missed(); }
+            }
+            return request;
+        }
+        const observer = existing || wrapped;
+        host.fetch = observer;
+        wrappers.set(previous, observer);
+        wrappers.set(observer, observer);
     }
     function on(name, fn) {
         if (eventTypes[name]) eventSource.on(eventTypes[name], fn);
@@ -52,18 +90,11 @@ export function trackReplies(ctx) {
         },
         expect(data, signal) {
             clearPending();
+            try { ensureObserver(); } catch { return false; }
             pending = { data, signal };
             // Don't retain a cancelled request if another listener stops dispatch.
-            expiry = setTimeout(clearPending, 30000);
-        },
-        take(init) {
-            if (!pending || (pending.signal && init.signal !== pending.signal)) return;
-            // Match the final body after other settings listeners have run.
-            // No marker is added to the payload, including in observe-only mode.
-            const { data } = pending;
-            if (JSON.stringify(data) !== init.body) return;
-            clearPending();
-            return data;
+            expiry = setTimeout(expire, 30000);
+            return true;
         },
     };
 }

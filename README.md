@@ -1,4 +1,10 @@
-# 嘎嘎烧烤 · Puppy ThinkLess 2.9.0
+# 嘎嘎烧烤 · Puppy ThinkLess 2.9.1-beta.1
+
+## 2.9.1 测试版 · 正文统计兼容性修复
+
+修复部分扩展开启请求重试或后台接管后，小狗已写入参数，思考用量和耗时却停在「等待请求」的问题。同一轮重试只统计最终返回给酒馆的回复，副 API 总结仍然跳过。
+
+切换到 `test/2.9.0` 分支，更新插件并刷新酒馆。无需重装转发补丁。
 
 SillyTavern 的 Gemini 思考调节面板，支持 Neon、Carbon、Hydrogen 和 Helium。可用于 Vertex AI、OpenAI、自定义兼容接口和 OpenRouter。
 

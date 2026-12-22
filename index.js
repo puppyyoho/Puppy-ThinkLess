@@ -6,13 +6,13 @@ import { backendMode } from './native.js?v=2.9.0';
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.0';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.9.0';
-import { trackReplies } from './reply-scope.js?v=2.8.8';
+import { snapshot, historyPanel } from './history.js?v=2.9.1-beta.1';
+import { trackReplies } from './reply-scope.js?v=2.9.1-beta.1';
 import { renderBattle } from './battle.js?v=2.9.0';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.9.0';
+import { copyDiagnosis } from './reports.js?v=2.9.1-beta.1';
 
 import { trackActivity } from './activity.js?v=2.8.2';
 import { mountJournal } from './journal-view.js?v=2.8.2';
@@ -94,7 +94,7 @@ panel.innerHTML = `
      <path d="M3 5h5M5.5 2.5v5M18 19h3m-1.5-1.5v3" stroke="#cc6383"/>
     </svg>嘎嘎烧烤
    </span>
-   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.9.0
+   <span class="eq" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></span>2.9.1 β1
   </div>
   <button class="mascot" type="button" aria-label="摸摸小狗"><img alt="" src="${puppy}" draggable="false"></button><span class="pt-pat" role="status" hidden></span>
   <div class="actions">
@@ -238,7 +238,7 @@ panel.innerHTML = `
    <label class="alias">额外模型 ID
     <input type="text" placeholder="可选，填写完整模型名" data-k="alias" autocomplete="off">
    </label>
-   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.9.0</small>
+   <small>OpenAI / 自定义 / OpenRouter / Vertex AI · v2.9.1-beta.1</small>
   </details>
  </main>
  <section data-picker hidden aria-labelledby="pt-page-name">
@@ -674,17 +674,20 @@ for (const event of ['OAI_PRESET_CHANGED_AFTER','PRESET_CHANGED','CHAT_CHANGED']
     });
 }
 
-const replies = trackReplies(ctx);
+const replies = trackReplies(ctx, window, observeReply, missedReply);
 ctx.eventSource.on(ctx.eventTypes.CHAT_COMPLETION_SETTINGS_READY, data => {
     if (!replies.claim(data)) return;
     const config = requestSettings(data, base.independent ? memory.resolve(profileFor(context(),data)) : s, yaml,backend());
     if (!config) return;
-    if (config.monitor) replies.expect(data, data.stream ? context().streamingProcessor?.abortController?.signal : undefined);
     refreshProfile();
     sync();
+    if (config.mode !== 'observe') reset();
+    if (config.monitor) {
+        const signal = data.stream ? context().streamingProcessor?.abortController?.signal : undefined;
+        if (!replies.expect(data, signal)) missedReply();
+    }
     if (config.mode === 'observe') return;
     const vertexMenu=data.chat_completion_source==='vertexai' ? document.getElementById('model_vertexai_select') : null;
-    reset();
     options = tagCandidates(data.messages,compositionEnabled(config));
     recognized = '';
     tagStatus = options.length > 1 ? options.length + ' 个候选' : options.length ? '待确认 ' + options[0] : '待识别';
@@ -807,59 +810,50 @@ async function observeUsage(response, r, elapsed, proc, signal, id) {
     for (const key of ['chars','sections','closed','malformed','ambiguous','matchedTag','matches']) r[key] = local[key];
 }
 
-// Observe only matching same-origin requests. Return ST's original promise unchanged.
-const previous = window.fetch;
-window.fetch = function(input, init) {
-    let r, check, progress, proc, routeLabel, reportTicket;
-    try {
-        if (s.monitor && (base.independent || s.mode !== 'off') && typeof init?.body === 'string' && init.method?.toUpperCase() === 'POST') {
-            const url = new URL(typeof input === 'string' || input instanceof URL ? input : input.url, location.href);
-            const d = url.origin === location.origin && url.pathname === '/api/backends/chat-completions/generate'
-                ? replies.take(init) : undefined;
-            if (d) {
-                const profile = connectionFor(context(),d);
-                const s = requestSettings(d, base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view, yaml,backend());
-                if (s?.monitor) {
-                    const passive = s.mode === 'observe';
-                    const effective = withPresetMinimum(s,d.messages,d.type);
-                    const {hint, sent, controlSent,footerSent} = passive ? {} : inspectHints(d.messages,effective);
-                    const at = Date.now();
-                    r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
-                        profileId:profile?.id, channelId:profile?.channelId,
-                        mode: s.mode, family: passive ? undefined : modelFamily(d.model),
-                        // Observe-only requests may replace the model in the user's additional body.
-                        modelRoute: startRoute(passive ? undefined : d.model),
-                        nativeForward:s.nativeForward === true,
-                        openai:d.chat_completion_source === 'openai', openrouter:isOpenRouter(d), vertex: d.chat_completion_source === 'vertexai',
-                        requested: d.chat_completion_source === 'custom' && !isOpenRouter(d) && d.stream && s.usage,
-                        outputChars: 0, hintSent:!!(hint && sent), outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
-                        tagMode:s.tagMode, tagOptions:tagCandidates(d.messages,compositionEnabled(s)),
-                        composition:footerSent,
-                        protection:s.protection, words: s.preserve ? effective.words : 0,
-                        target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
-                    if (!['observe','prompt','skip'].includes(r.route)) r.effort=effortFor(d.model,s);
-                    const tag=d.puppy_openai;
-                    r.openaiMarked=!!tag && tag.source===d.chat_completion_source && tag.model===d.model && tag.effort===r.effort && tag.route===r.route;
-                    routeLabel = routeText(r);
-                    if (passive) $p('[data-status]').textContent = channelName(r) + ' · 仅统计 · 未修改请求';
-                    if (r.route === 'skip' || (hint && !sent)) {
-                        const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
-                        const notes = $p('[data-status]').textContent.split(' · ').slice(1)
-                            .filter(note => /跳过|阻止|冲突|解析失败/.test(note));
-                        $p('[data-status]').textContent = [d.model,routeLabel,hintStatus,...notes].join(' · ');
-                        if (hint && !sent) routeLabel += ' · 提示词未确认';
-                    }
-                    if (hint && !sent) r.hintMissing = true;
-                    reportTicket = activity.begin(d);
-                    if (!passive) check = guard.arm(r, d, init.signal);
-                    if (r.stream) progress = trackOutput(() => SillyTavern.getContext(), init.signal);
-                    if (progress) proc = SillyTavern.getContext().streamingProcessor;
-                }
-            }
-        }
-    } catch { /* leave unsupported transports untouched */ }
-    const request = previous.apply(this, arguments);
-    if (!r) return request;
+function missedReply() {
+    if (!s.monitor || s.mode === 'off') return;
+    $p('[data-phase]').textContent = '未跟踪到正文请求';
+    $p('[data-result]').textContent = '本轮统计不可用，请刷新酒馆后重试。';
+}
+
+function observeReply(d, signal, request) {
+    const profile = connectionFor(context(),d);
+    const s = requestSettings(d, base.independent ? memory.resolve(profile?.id ? profile : undefined) : memory.view, yaml,backend());
+    if (!s?.monitor) return;
+    const passive = s.mode === 'observe';
+    const effective = withPresetMinimum(s,d.messages,d.type);
+    const {hint, sent, controlSent,footerSent} = passive ? {} : inspectHints(d.messages,effective);
+    const at = Date.now();
+    const r = { id: at + '-' + Math.random().toString(36).slice(2), at, stream: !!d.stream,
+        profileId:profile?.id, channelId:profile?.channelId,
+        mode: s.mode, family: passive ? undefined : modelFamily(d.model),
+        // Observe-only requests may replace the model in the user's additional body.
+        modelRoute: startRoute(passive ? undefined : d.model),
+        nativeForward:s.nativeForward === true,
+        openai:d.chat_completion_source === 'openai', openrouter:isOpenRouter(d), vertex: d.chat_completion_source === 'vertexai',
+        requested: d.chat_completion_source === 'custom' && !isOpenRouter(d) && d.stream && s.usage,
+        outputChars: 0, hintSent:!!(hint && sent), outputUnits: 0, route: routeOf(d,s,yaml), tagName:s.tagName, protect: s.preserve,
+        tagMode:s.tagMode, tagOptions:tagCandidates(d.messages,compositionEnabled(s)),
+        composition:footerSent,
+        protection:s.protection, words: s.preserve ? effective.words : 0,
+        target: controlSent && ['soft','prompt'].includes(s.mode) ? s.budget : null };
+    if (!['observe','prompt','skip'].includes(r.route)) r.effort=effortFor(d.model,s);
+    const tag=d.puppy_openai;
+    r.openaiMarked=!!tag && tag.source===d.chat_completion_source && tag.model===d.model && tag.effort===r.effort && tag.route===r.route;
+    let routeLabel = routeText(r);
+    if (passive) $p('[data-status]').textContent = channelName(r) + ' · 仅统计 · 未修改请求';
+    if (r.route === 'skip' || (hint && !sent)) {
+        const hintStatus = !hint ? '未追加提示词' : sent ? '提示词已写入' : '提示词未确认';
+        const notes = $p('[data-status]').textContent.split(' · ').slice(1)
+            .filter(note => /跳过|阻止|冲突|解析失败/.test(note));
+        $p('[data-status]').textContent = [d.model,routeLabel,hintStatus,...notes].join(' · ');
+        if (hint && !sent) routeLabel += ' · 提示词未确认';
+    }
+    if (hint && !sent) r.hintMissing = true;
+    const reportTicket = activity.begin(d);
+    const check = passive ? undefined : guard.arm(r, d, signal);
+    const progress = r.stream ? trackOutput(context, signal) : undefined;
+    const proc = progress ? context().streamingProcessor : undefined;
     const id = ++generation;
     active = true;
     const modeName = r.mode === 'observe' ? '仅统计' : modes.find(([k])=>k===r.mode)?.[1];
@@ -873,7 +867,7 @@ window.fetch = function(input, init) {
     const start = performance.now();
     const elapsed = () => (performance.now() - start) / 1000;
     let finishDisplay;
-    try { finishDisplay = observeDisplay(SillyTavern.getContext(), init.signal, r, elapsed); } catch { /* timing is optional */ }
+    try { finishDisplay = observeDisplay(SillyTavern.getContext(), signal, r, elapsed); } catch { /* timing is optional */ }
     clearInterval(timer);
     renderBattle(battle, null);
     draw(r, 0, false);
@@ -904,9 +898,9 @@ window.fetch = function(input, init) {
             }
         }
         if (!response.ok) r.failure = 'HTTP ' + response.status;
-        else await observeUsage(response, r, elapsed, proc, init.signal, id);
+        else await observeUsage(response, r, elapsed, proc, signal, id);
     }, error => {
-        r.failure = init.signal?.aborted || error?.name === 'AbortError' ? '已停止' : '请求中断';
+        r.failure = signal?.aborted || error?.name === 'AbortError' ? '已停止' : '请求中断';
     }).catch(() => {
         r.statsLost = true;
     }).finally(async () => {
@@ -930,5 +924,4 @@ window.fetch = function(input, init) {
         saveRow(row);
         activity.complete(reportTicket,row);
     });
-    return request;
-};
+}
