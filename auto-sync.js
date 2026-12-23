@@ -1,4 +1,4 @@
-import { collector, fileFacts, readArchive, sources } from './backfill.js?v=2.8.2';
+import { collector, fileFacts, readArchive, sources } from './backfill.js?v=2.9.4';
 import { identity, owner, dayKey } from './journal.js?v=2.8.2';
 
 // This separate index is local to one browser. It never enters backups or ST settings.

@@ -1,3 +1,4 @@
+import { collectUsage } from './usage.js?v=2.9.4';
 import { readRoute } from './model-route.js?v=2.9.0';
 import { nativeTargetMatches, nativeRoute } from './native.js?v=2.9.2-tt.1';
 
@@ -582,34 +583,6 @@ export function prepare(d, s, yaml, effective, vertexMenu) {
     return notes.join(' · ') || '未修改';
 }
 
-function count(...values) {
-    for (const value of values) {
-        const n = typeof value === 'string' && /^\d+$/.test(value.trim()) ? Number(value) : value;
-        if (Number.isSafeInteger(n) && n >= 0) return n;
-    }
-}
-
-function collectUsage(data, r) {
-    // Counters are snapshots. A relay may send both OpenAI and Gemini metadata.
-    for (const source of [data, data?.response, data?.interaction]) {
-        if (!source) continue;
-        const u = source.usage;
-        const total = count(u?.completion_tokens, u?.output_tokens, u?.completionTokens, u?.outputTokens);
-        if (total != null) r.total = total;
-        for (const m of [source.usageMetadata, source.usage_metadata, u?.usageMetadata, u?.usage_metadata, u]) {
-            if (!m || typeof m !== 'object') continue;
-            const n = count(m.completion_tokens_details?.reasoning_tokens, m.output_tokens_details?.reasoning_tokens,
-                m.completionTokensDetails?.reasoningTokens, m.outputTokensDetails?.reasoningTokens,
-                m.completion_tokens_details?.thinking_tokens, m.output_tokens_details?.thinking_tokens,
-                m.reasoning_tokens, m.reasoningTokens, m.thinking_tokens, m.thoughts_tokens,
-                m.total_thought_tokens, m.thoughtsTokenCount, m.thoughts_token_count);
-            if (n != null) r.thoughts = n;
-            const candidates = count(m.candidatesTokenCount, m.candidates_token_count);
-            if (candidates != null) r.candidates = candidates;
-        }
-    }
-}
-
 // Rough length of returned fragments only. Never infer hidden usage from time,
 // total output, signatures, or the visible preset. No text leaves the browser.
 function textUnits(text) {
@@ -708,12 +681,12 @@ export function countOutput(r, text, done = false) {
 
 export function collect(data, r, elapsed) {
     readRoute(r.modelRoute, data);
-    collectUsage(data, r);
+    const current = collectUsage(data, r);
     const choice = data?.choices?.[0];
     const delta = choice?.delta;
     const candidate = data?.candidates?.[0];
     const parts = Array.isArray(candidate?.content?.parts) ? candidate.content.parts : [];
-    collectFragments(r, delta ?? choice?.message, parts, elapsed);
+    if (current) collectFragments(r, delta ?? choice?.message, parts, elapsed);
     const content = delta?.content ?? choice?.message?.content ?? choice?.text ??
         parts.filter(part => !part.thought).map(part => part.text || '').join('');
     if (r.words > 0 || r.protect || r.watch) countPreset(r, content);

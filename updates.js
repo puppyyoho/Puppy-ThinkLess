@@ -1,11 +1,6 @@
-export const version = '2.9.3';
+export const version = '2.9.4';
 const day = 86400000;
-const changes = [
-    ['🐶 小狗战报优化', '简化战报文案，新增 PVP 耗时与原生思考压制结果展示，优化小狗头像显示。'],
-    ['🔧 TT 酒馆适配', '优化普通聊天的请求识别，修复部分情况下统计面板一直显示「等待请求」的问题。'],
-    ['🧩 插件兼容性优化', '优化与其他插件的兼容性，修复部分情况下因请求重试或后台接管导致思考用量和耗时无法正常统计的问题。'],
-    ['📢 新增版本更新提醒', '酒馆内将弹窗提醒插件更新，更新后可查看本次更新内容。可在「更多设置」中关闭提醒。'],
-];
+const changes = '🐶 修复原生思考用量偏高和重试后沿用旧数据的问题。';
 
 // Ask the host about the installed checkout. No direct GitHub call or automatic update.
 export async function checkVersion(ctx, name) {
@@ -31,8 +26,7 @@ export async function checkVersion(ctx, name) {
 
 async function showNotice(ctx, installed) {
     const title = installed ? '嘎嘎烧烤已更新至 ' + version : '嘎嘎烧烤有新版本';
-    const message = installed ? changes.map(([heading, body]) =>
-        `<p><strong>${heading}</strong><br>${body}</p>`).join('') : '在「管理扩展」中找到 Puppy ThinkLess，点击更新后刷新酒馆即可。';
+    const message = installed ? changes : '在「管理扩展」中找到 Puppy ThinkLess，点击更新后刷新酒馆即可。';
     const manage = !installed && document.getElementById('extensions_details');
     const options = manage ? {okButton:'前往管理扩展',cancelButton:'知道了'} : {okButton:'知道了'};
     const kind = manage ? 'confirm' : 'text';
@@ -42,7 +36,7 @@ async function showNotice(ctx, installed) {
     } else if (ctx.callGenericPopup && ctx.POPUP_TYPE) {
         result = await ctx.callGenericPopup('<h3>'+title+'</h3>'+message,ctx.POPUP_TYPE[kind.toUpperCase()],'',options);
     } else if (globalThis.toastr?.info) {
-        globalThis.toastr.info(installed ? changes.map(parts => parts.join('\n')).join('\n\n') : message,title);
+        globalThis.toastr.info(message,title);
     } else return false;
     if (manage && result === (ctx.POPUP_RESULT?.AFFIRMATIVE ?? 1)) manage.click();
     return true;

@@ -40,9 +40,7 @@ test('returning user sees one popup after generation, refresh stays quiet',async
     await app.tick();
     assert.equal(app.events.length,1);
     assert.equal(app.events[0].title,'嘎嘎烧烤已更新至 '+version);
-    for (const section of ['小狗战报优化','TT 酒馆适配','插件兼容性优化','新增版本更新提醒']) {
-        assert.ok(app.events[0].message.includes(section));
-    }
+    assert.match(app.events[0].message,/修复原生思考用量偏高和重试后沿用旧数据的问题。/);
     app.start(true);
     await app.tick();
     assert.equal(app.events.length,1);

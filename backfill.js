@@ -1,5 +1,6 @@
 import { blank, combine, dayKey, identity, intervals } from './journal.js?v=2.8.2';
-import { countOutput } from './core.js?v=2.8.2';
+import { countOutput } from './core.js?v=2.9.4';
+import { collectUsage } from './usage.js?v=2.9.4';
 
 export function timestamp(value) {
     if (typeof value !== 'string' && typeof value !== 'number') return NaN;
@@ -65,10 +66,9 @@ export function fileFacts() {
         const counter = {outputChars:0};
         countOutput(counter,m.mes,true);
         const extra = m.extra || {};
-        const u = extra.usage;
-        const thoughts = u?.completion_tokens_details?.reasoning_tokens ?? u?.output_tokens_details?.reasoning_tokens
-            ?? extra.usageMetadata?.thoughtsTokenCount ?? extra.reasoning_tokens;
-        const tokens = u?.completion_tokens ?? u?.output_tokens ?? extra.usageMetadata?.candidatesTokenCount;
+        collectUsage(extra,counter);
+        const thoughts = counter.thoughts ?? extra.reasoning_tokens;
+        const tokens = counter.total ?? counter.candidates;
         const safe = n => Number.isSafeInteger(n) && n>=0 ? n : null;
         points.push([at,key,0,counter.outputChars,safe(start),safe(end),safe(thoughts),safe(tokens)]);
     }

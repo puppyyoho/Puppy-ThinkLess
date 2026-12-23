@@ -1,9 +1,9 @@
 import { fingerprint } from './profiles.js?v=2.8.2';
 import { showAdvice } from './advice.js?v=2.8.2';
-import { phase, fragmentEstimate, families } from './core.js?v=2.9.0';
+import { phase, fragmentEstimate, families } from './core.js?v=2.9.4';
 import { channelName, renderComparison, routeText, modes as names, time as measured, protectionNames, fullReport } from './insights.js?v=2.9.2';
 
-import { copyDiagnosis, summarize } from './reports.js?v=2.9.2';
+import { copyDiagnosis, summarize } from './reports.js?v=2.9.4';
 import { renderBattle } from './battle.js?v=2.9.2';
 import { routeSnapshot, routeSummary } from './model-route.js?v=2.9.0';
 
@@ -23,6 +23,7 @@ export function snapshot(r, duration) {
         effort:['low','minimal'].includes(r.effort) ? r.effort : undefined,
         forwarded:r.forwarded===true, forwardSkipped:r.forwardSkipped===true,
         target: r.target, thoughts: r.thoughts, total: r.total, candidates: r.candidates,
+        nativeThoughts: r.nativeThoughts, compatThoughts: r.compatThoughts,
         fragmentEstimate: fragmentEstimate(r),
         outputChars:r.outputChars, localDone:!!r.localDone, hintSent:!!r.hintSent, composition:!!r.composition,
         first: r.first, reasoningAt: r.reasoningAt, duration, localAt:r.localAt, hintMissing:r.hintMissing,

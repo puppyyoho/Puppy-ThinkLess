@@ -1,23 +1,23 @@
 import { yaml } from '/lib.js';
-import { mountUpdates, version } from './updates.js?v=2.9.3';
-import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.2-tt.1';
-import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.2-tt.1';
+import { mountUpdates, version } from './updates.js?v=2.9.4';
+import { isOpenRouter, defaults, normalize, requestSettings, modelFamily, prepare, inspectHints, readUsage, phase, compare, fragmentEstimate, liveStats, routeOf, withPresetMinimum, compositionEnabled, tagCandidates, countPreset, countOutput } from './core.js?v=2.9.4';
+import { effortFor, effectiveSettings, forwardingResult } from './core.js?v=2.9.4';
 import { startRoute, routeSummary } from './model-route.js?v=2.9.0';
 import { backendMode } from './native.js?v=2.9.2-tt.1';
 import { channelName, mountTimings, observeDisplay, presetCheck, fullReport, routes, routeText, protectionNames } from './insights.js?v=2.9.2';
 import { displayName, mountFloating } from './floating.js?v=2.8.6';
 
-import { snapshot, historyPanel } from './history.js?v=2.9.2';
+import { snapshot, historyPanel } from './history.js?v=2.9.4';
 import { trackReplies } from './reply-scope.js?v=2.9.3';
 import { tauriObserveOnly } from './tauri.js?v=2.9.3';
 import { renderBattle } from './battle.js?v=2.9.2';
 import { stallGuard, trackOutput } from './resume.js?v=2.8.2';
 
 import { createMemory, profileFor, connectionFor, savedTags } from './profiles.js?v=2.8.2';
-import { copyDiagnosis } from './reports.js?v=2.9.3';
+import { copyDiagnosis } from './reports.js?v=2.9.4';
 
 import { trackActivity } from './activity.js?v=2.8.2';
-import { mountJournal } from './journal-view.js?v=2.8.2';
+import { mountJournal } from './journal-view.js?v=2.9.4';
 import { mountVertexInstaller } from './vertex-installer.js?v=2.8.6';
 import { mountTermux } from './termux.js?v=2.8.6';
 
@@ -757,8 +757,8 @@ function draw(r, now, done) {
         : '等待接口回传思考分项，当前仅按片段长度估算。';
     $p('[data-result]').textContent = route?.warning ? '标识异常，暂不评分' : compare(r, done).replace('下方流式用量','流式用量');
     $p('.track').hidden = estimate != null || !(r.target > 0);
-    if (r.target > 0 && r.thoughts != null) {
-        $p('[data-bar]').style.width = Math.min(100, 100 * r.thoughts / r.target) + '%';
+    if (r.target > 0) {
+        $p('[data-bar]').style.width = Math.min(100, 100 * (r.thoughts ?? 0) / r.target) + '%';
     }
     $p('[data-reason]').textContent = seconds(r.reasoningAt);
     $p('[data-first]').textContent = seconds(r.first);

@@ -1,6 +1,6 @@
-import { version } from './updates.js?v=2.9.3';
+import { version } from './updates.js?v=2.9.4';
 import { channelName, routes, routeText, modes, protectionNames, time } from './insights.js?v=2.9.2';
-import { families } from './core.js?v=2.9.0';
+import { families } from './core.js?v=2.9.4';
 import { routeText as modelRouteText } from './model-route.js?v=2.9.0';
 
 const number = n => Number.isFinite(n) ? n : '—';
@@ -22,6 +22,10 @@ export function diagnosis(row) {
         '篇幅保护 ' + (row.protect ? pick(protectionNames,row.protection) : '关闭'),
     ].join('\n');
     const usage = row.thoughts == null ? '未收到分项' : number(row.thoughts) + ' tokens';
+    const sources = [
+        Number.isSafeInteger(row.nativeThoughts) && '谷歌原生 ' + row.nativeThoughts,
+        Number.isSafeInteger(row.compatThoughts) && '兼容接口 ' + row.compatThoughts,
+    ].filter(Boolean);
     const tag = row.ambiguous ? '多标签' : row.malformed ? '嵌套异常' : row.chars == null ? '未识别' : row.closed ? '已闭合' : '未闭合';
     return [
         'Puppy ThinkLess ' + version + ' · ' + status,
@@ -33,6 +37,7 @@ export function diagnosis(row) {
         '篇幅保护 ' + (row.protect ? pick(protectionNames,row.protection) : '关闭'),
         row.protect && '预设段落 ' + number(row.chars) + (row.words ? ' / ' + number(row.words) : '') + ' 字 · ' + tag,
         '原生思考 ' + usage + ' · 输出总计 ' + number(row.total),
+        sources.length > 0 && '思考用量来源 · ' + sources.join(' · '),
         '响应头 ' + time(row.headersAt) + ' · 首块 ' + time(row.packetAt),
         '推理 ' + time(row.reasoningAt) + ' · 正文首字 ' + time(row.first),
         '酒馆显示 ' + time(row.displayAt) + ' · 总耗时 ' + time(row.duration),
